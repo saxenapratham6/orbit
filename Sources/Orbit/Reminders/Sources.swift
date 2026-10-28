@@ -1,18 +1,7 @@
 import Foundation
 import EventKit
 import SQLite3
-
-/// One thing that arrived somewhere and might need a reminder.
-struct InboxItem: Codable, Hashable {
-    var id: String
-    var source: String
-    var from: String
-    var title: String
-    var body: String
-    var date: Date
-    /// Someone explicitly asked for a reminder ("remind:", "#remind", "remind me"). Always gets one.
-    var explicitRequest: Bool
-}
+import OrbitAI
 
 /// A reminder we can create without asking the AI (Canvas assignments carry exact due dates).
 struct DirectReminder {

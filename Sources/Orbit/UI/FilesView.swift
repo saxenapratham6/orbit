@@ -26,6 +26,7 @@ struct FilesView: View {
                 if !results.isEmpty { resultList }
             }
             .padding(14)
+            .reportsFitHeight()
         }
     }
 

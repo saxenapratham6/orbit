@@ -5,6 +5,7 @@ struct VaultView: View {
     @EnvironmentObject var vault: VaultModel
     @State private var passphrase = ""
     @State private var usePassphrase = false
+    @State private var biometryOnly = false
     @State private var search = ""
     @State private var adding = false
     @State private var newName = ""
@@ -27,6 +28,7 @@ struct VaultView: View {
             }
         }
         .padding(14)
+        .reportsFitHeight(vault.state != .unlocked || filtered.count <= 5)
         .onHover { _ in vault.touch() }
         .onChange(of: vault.state) { _, s in if s != .unlocked { revealed = [:]; adding = false; newValue = "" } }
     }
@@ -35,14 +37,15 @@ struct VaultView: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Label("Create your vault", systemImage: "lock.shield").font(.headline).foregroundStyle(Tab.vault.tint)
-                Text("Keys are encrypted with a key that lives inside your Mac's Secure Enclave. Every unlock needs Touch ID or your Mac password. The vault file is useless on any other machine.")
+                Text("Keys are encrypted with AES-256, under a key protected by two Secure Enclave keys: classical P-256 and post-quantum ML-KEM-768. Every unlock needs you, and the vault file is useless on any other Mac.")
                     .font(.caption).foregroundStyle(Color.dim)
+                Toggle("Touch ID only (no Mac-password fallback)", isOn: $biometryOnly).font(.caption)
                 Toggle("Also require a passphrase (second factor)", isOn: $usePassphrase).font(.caption)
                 if usePassphrase {
                     SecureField("Passphrase, 12+ characters", text: $passphrase).textFieldStyle(.roundedBorder)
                 }
                 Button("Create Vault") {
-                    vault.setUp(passphrase: usePassphrase ? passphrase : nil)
+                    vault.setUp(passphrase: usePassphrase ? passphrase : nil, biometryOnly: biometryOnly)
                     passphrase = ""
                 }
                 .buttonStyle(.borderedProminent).tint(Tab.vault.tint)
@@ -112,7 +115,7 @@ struct VaultView: View {
                 }
             }
 
-            ScrollView {
+            MaybeScroll(filtered.count > 5) {
                 VStack(spacing: 6) {
                     if filtered.isEmpty {
                         Text(vault.entries.isEmpty ? "No keys yet. Tap + to add one." : "No match.")

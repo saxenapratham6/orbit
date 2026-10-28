@@ -1,5 +1,6 @@
 import Foundation
 import EventKit
+import OrbitAI
 
 struct CreatedReminder: Codable, Identifiable, Hashable {
     var id: String          // EKReminder calendarItemIdentifier
@@ -125,7 +126,7 @@ final class ReminderEngine: ObservableObject {
             let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for batch in stride(from: 0, to: items.count, by: 60).map({ Array(items[$0..<min($0 + 60, items.count)]) }) {
                 do {
-                    let proposed = try await AIExtractor.extract(items: batch, existing: existing + created.map(\.title), settings: settings)
+                    let proposed = try await AIExtractor.extract(items: batch, existing: existing + created.map(\.title), config: aiConfig())
                     for p in proposed where !isDuplicate(p.title, existing + created.map(\.title)) {
                         let due = AIExtractor.parseDue(p.due)
                         let src = p.source_ids.compactMap { byId[$0]?.source }.first ?? "AI"
@@ -165,7 +166,7 @@ final class ReminderEngine: ObservableObject {
                              from: person.isEmpty ? "me" : person, title: "", body: t, date: Date(), explicitRequest: true)
         var proposed: [ProposedReminder] = []
         do {
-            proposed = try await AIExtractor.extract(items: [item], existing: [], settings: settings)
+            proposed = try await AIExtractor.extract(items: [item], existing: [], config: aiConfig())
         } catch {
             // No AI available: still save it, just without a parsed date.
             problems = [error.localizedDescription + " Saved without a date."]
@@ -202,6 +203,13 @@ final class ReminderEngine: ObservableObject {
         state.created.removeAll { $0.id == r.id }
         save()
         recent = state.created
+    }
+
+    /// The only thing the AI module is ever given: provider, model and (for Claude) the API key.
+    private func aiConfig() -> AIConfig {
+        settings.provider == "ollama"
+            ? AIConfig(provider: .ollama(model: settings.ollamaModel))
+            : AIConfig(provider: .claude(apiKey: Credentials.get(.anthropicKey) ?? "", model: settings.claudeModel))
     }
 
     // MARK: EventKit

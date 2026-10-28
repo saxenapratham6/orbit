@@ -7,6 +7,7 @@ It's a native Swift app with no dependencies beyond ffmpeg, which is only needed
 - **⌥⌘O** shows or hides the widget. **⌥⌘E** opens or closes the full panel.
 - The menu-bar icon opens a panel with quick actions: hide or show the widget, switch between bubble and pill, reset its position, sync, lock the vault, and quit. Right-clicking the widget gives the same menu.
 - Drag it anywhere. The tray opens toward the middle of the screen.
+- The full panel shrinks to fit each tab. Drag the corner grip to resize it; it never grows past the size you set.
 - Drop files on it to open the file tools.
 
 ## Install
@@ -32,28 +33,52 @@ The same tools work from Terminal: `orbit zip|extract|convert|shrink …`.
 
 ## Vault
 
-- A random 256-bit master key encrypts everything with AES-GCM. That master key is wrapped by a
-  **Secure Enclave** P-256 key that is created with `userPresence`, so every unwrap needs Touch ID or
-  your Mac password, enforced by the chip itself. The key can't be exported. Copying the vault to another
-  Mac gets an attacker nothing.
-- There's an optional passphrase that acts as a second factor. Guessing it still needs a Touch ID approval per guess.
-- Names are encrypted too. Each secret is sealed separately and bound to its entry ID, so entries can't be swapped,
-  and any tampering fails the GCM authentication check.
+**Encryption**
+- Every secret is encrypted with **AES-256-GCM** under a random 256-bit master key. Names are encrypted too.
+  Each secret is sealed on its own and bound to its entry ID, so only the key you ask for is ever decrypted,
+  entries can't be swapped, and any modified byte fails authentication.
+- The master key is wrapped by a key derived with **HKDF-SHA512** from secrets that are all required:
+  1. **P-256 ECDH** with a Secure Enclave key (classical)
+  2. **ML-KEM-768** decapsulation with a second Secure Enclave key (post-quantum, NIST FIPS 203)
+  3. your passphrase through **PBKDF2-HMAC-SHA512 × 2,000,000**, if you set one
+
+  An attacker would have to break *both* key exchanges, so a future quantum computer breaking P-256 isn't enough.
+  Both keys are generated inside the Secure Enclave, can't be exported, and need Touch ID or your Mac password
+  (or Touch ID only, if you choose that) for every use. Copied to another Mac, the vault files are useless.
+- Vaults made before this upgrade gain the post-quantum layer automatically the next time you unlock them.
+  It's the same master key and the same secrets, re-wrapped.
+
+**Keeping the AI away from it**
+- All AI code lives in a separate Swift module (`Sources/OrbitAI`) that depends on nothing else in Orbit.
+  The compiler won't let it reference the vault's types, files or keys, and a test checks this.
+- The only things it's given are notification items, your model choice, and the Anthropic API key.
+  The API key is kept in your login Keychain, separate from the vault.
+- Before anything leaves your Mac, a redactor strips anything that looks like a credential: API keys
+  (OpenAI, Anthropic, GitHub, Slack, AWS, Google), JWTs, private keys, card numbers, one-time codes,
+  and "password: …" lines. The model's reply is scrubbed too.
+- The model has no tools. Its reply is decoded into plain text fields and can only ever become a reminder,
+  so a malicious email telling it to "read the vault" has nothing to act with.
+
+**Other protections**
 - **Strict mode** is on by default: Touch ID for every copy or reveal, and the master key isn't kept in memory.
 - It auto-locks after idle time, on sleep, on screen lock, and on user switch.
 - Copied secrets stay off Universal Clipboard, are marked concealed so clipboard managers skip them, and clear after 30 seconds.
 - While the vault is on screen, the window is excluded from screenshots and screen sharing, and Secure Input
   is on so keyloggers using event taps can't read keystrokes.
 - Debugger attachment is denied, core dumps are disabled, it refuses to unlock if `DYLD_*` injection is detected,
-  and files are mode 0600 in a 0700 folder.
+  and the hardened runtime blocks code injection. Files are mode 0600 in a 0700 folder.
 - `orbit get NAME` prints a key in Terminal and asks for Touch ID each time.
   To install it: `sudo ln -sf /Applications/Orbit.app/Contents/MacOS/Orbit /usr/local/bin/orbit`
 
-**Export a backup** (Settings › Vault). The vault is tied to this Mac's Secure Enclave, so if the Mac dies or you wipe it,
-the backup is the only way back.
+**Backups:** export one from Settings › Vault. Because the vault is tied to this Mac's Secure Enclave, a backup is the only way back
+if the Mac dies. Backups use a recovery passphrase of 16+ characters with PBKDF2-HMAC-SHA512 × 2,000,000 and AES-256-GCM.
+Backups whose key-derivation settings were weakened are refused.
 
-What it can't protect against: malware already running as root, or as you with Accessibility rights, *while the vault
-is unlocked* and you approve a prompt. No local app can.
+**Tests:** `./test-vault.sh` runs 36 checks against real Secure Enclave keys: tampering, downgrade attempts, foreign keys,
+v1 upgrade, and backups. `swift test` covers the redactor and the AI module's isolation.
+
+**What no local app can protect against:** malware already running as root, or as you with Accessibility rights,
+*while the vault is unlocked* and you approve a prompt.
 
 ## Reminders
 

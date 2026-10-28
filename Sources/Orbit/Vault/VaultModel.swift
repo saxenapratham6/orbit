@@ -52,9 +52,9 @@ final class VaultModel: ObservableObject {
 
     // MARK: Lifecycle
 
-    func setUp(passphrase: String?) {
+    func setUp(passphrase: String?, biometryOnly: Bool = false) {
         run("Create vault") {
-            let k = try VaultCore.setUp(passphrase: passphrase)
+            let k = try VaultCore.setUp(passphrase: passphrase, biometryOnly: biometryOnly)
             return (k, try VaultCore.index(key: k))
         } done: { [self] (k: SymmetricKey, idx: VaultIndex) in
             self.passphrase = strictMode ? passphrase : nil

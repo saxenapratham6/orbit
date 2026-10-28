@@ -42,7 +42,14 @@ struct RootView: View {
             switch state.mode {
             case .bubble: BubbleView(dropHover: dropHover)
             case .pill: Surface(radius: 32, highlight: dropHover) { PillView() }.padding(10)
-            case .expanded: Surface(radius: 22, highlight: dropHover) { ExpandedView() }.padding(10)
+            case .expanded:
+                Surface(radius: 22, highlight: dropHover) { ExpandedView() }
+                    .overlay(alignment: state.opensLeft ? .bottomLeading : .bottomTrailing) {
+                        ResizeGrip(growsLeft: state.opensLeft) { state.actions.resized($0) }
+                            .frame(width: 22, height: 22)
+                            .padding(4)
+                    }
+                    .padding(10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -265,6 +272,7 @@ struct PillView: View {
 
 struct ExpandedView: View {
     @EnvironmentObject var state: PanelState
+    @State private var headerHeight: CGFloat = 51
 
     var body: some View {
         VStack(spacing: 0) {
@@ -298,6 +306,7 @@ struct ExpandedView: View {
                 .keyboardShortcut(.cancelAction)
             }
             .padding(12)
+            .background(GeometryReader { g in Color.clear.onAppear { headerHeight = g.size.height + 1 } })
             Divider().opacity(0.4)
             Group {
                 switch state.tab {
@@ -308,6 +317,101 @@ struct ExpandedView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
+        }
+        // Tabs that know their natural height report it; the window then shrinks to fit (never past the size you set).
+        .onPreferenceChange(FitHeightKey.self) { h in
+            state.fitHeight = h.map { (headerHeight + $0 + 10).rounded() }
+        }
+    }
+}
+
+struct FitHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
+extension View {
+    /// Report this view's natural height so the panel can shrink around it.
+    func reportsFitHeight(_ enabled: Bool = true) -> some View {
+        background(GeometryReader { g in
+            Color.clear.preference(key: FitHeightKey.self, value: enabled ? g.size.height : nil)
+        })
+    }
+}
+
+/// Scrolls only when there's enough content to need it, so short lists keep a natural height.
+struct MaybeScroll<Content: View>: View {
+    let scroll: Bool
+    @ViewBuilder var content: Content
+    init(_ scroll: Bool, @ViewBuilder content: () -> Content) { self.scroll = scroll; self.content = content() }
+    var body: some View {
+        if scroll { ScrollView { content } } else { content }
+    }
+}
+
+/// Corner handle that resizes the borderless panel. An AppKit view so the drag resizes
+/// instead of moving the window (the rest of the panel is draggable).
+struct ResizeGrip: NSViewRepresentable {
+    let growsLeft: Bool
+    let onEnd: (CGSize) -> Void
+
+    func makeNSView(context: Context) -> GripView {
+        let v = GripView()
+        v.growsLeft = growsLeft
+        v.onEnd = onEnd
+        return v
+    }
+    func updateNSView(_ v: GripView, context: Context) {
+        v.growsLeft = growsLeft
+        v.onEnd = onEnd
+        v.needsDisplay = true
+    }
+
+    final class GripView: NSView {
+        var growsLeft = false
+        var onEnd: (CGSize) -> Void = { _ in }
+        private var startFrame = NSRect.zero
+        private var startMouse = NSPoint.zero
+
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: growsLeft ? .frameResize(position: .bottomLeft, directions: .all)
+                                                     : .frameResize(position: .bottomRight, directions: .all))
+        }
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.white.withAlphaComponent(0.35).setStroke()
+            for i in 0..<3 {
+                let o = CGFloat(i) * 4 + 4
+                let p = NSBezierPath()
+                p.lineWidth = 1.5
+                p.lineCapStyle = .round
+                if growsLeft {
+                    p.move(to: NSPoint(x: 3, y: 3 + o)); p.line(to: NSPoint(x: 3 + o, y: 3))
+                } else {
+                    p.move(to: NSPoint(x: bounds.maxX - 3, y: 3 + o)); p.line(to: NSPoint(x: bounds.maxX - 3 - o, y: 3))
+                }
+                p.stroke()
+            }
+        }
+        override func mouseDown(with event: NSEvent) {
+            guard let w = window else { return }
+            startFrame = w.frame
+            startMouse = NSEvent.mouseLocation
+        }
+        override func mouseDragged(with event: NSEvent) {
+            guard let w = window else { return }
+            let m = NSEvent.mouseLocation
+            let dx = m.x - startMouse.x, dy = m.y - startMouse.y
+            var width = startFrame.width + (growsLeft ? -dx : dx)
+            var height = startFrame.height - dy
+            width = min(max(width, Layout.minExpanded.width), Layout.maxExpanded.width)
+            height = min(max(height, Layout.minExpanded.height), Layout.maxExpanded.height)
+            let x = growsLeft ? startFrame.maxX - width : startFrame.minX
+            w.setFrame(NSRect(x: x, y: startFrame.maxY - height, width: width, height: height), display: true)
+        }
+        override func mouseUp(with event: NSEvent) {
+            if let w = window { onEnd(w.frame.size) }
         }
     }
 }

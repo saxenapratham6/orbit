@@ -42,7 +42,7 @@ struct RemindersView: View {
                 Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.yellow)
             }
 
-            ScrollView {
+            MaybeScroll(engine.recent.count > 5) {
                 VStack(spacing: 6) {
                     if engine.recent.isEmpty {
                         Text("Reminders Orbit creates show up here and in the “\(settings.listName)” list in Reminders.")
@@ -71,6 +71,7 @@ struct RemindersView: View {
             }
         }
         .padding(14)
+        .reportsFitHeight(engine.recent.count <= 5)
     }
 
     private var sourcesLine: String {

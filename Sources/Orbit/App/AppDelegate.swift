@@ -26,7 +26,9 @@ enum Layout {
     /// Wide enough for the hover tray; the empty part is transparent and lets clicks through.
     static let bubbleWindow = CGSize(width: 300, height: 74)
     static let pill = CGSize(width: 360, height: 84)
-    static let expanded = CGSize(width: 410, height: 600)
+    static let expanded = CGSize(width: 410, height: 560)
+    static let minExpanded = CGSize(width: 360, height: 200)
+    static let maxExpanded = CGSize(width: 900, height: 1100)
 }
 
 enum Tab: String, CaseIterable { case files, vault, reminders, settings }
@@ -46,6 +48,14 @@ final class PanelState: ObservableObject {
     /// True when the bubble sits on the right half of the screen, so its tray opens leftward.
     @Published var opensLeft = true
     @Published var visible = true
+    /// Natural height of the current tab (header included), when it has one.
+    @Published var fitHeight: CGFloat? { didSet { if fitHeight != oldValue { onLayoutChange?() } } }
+    /// The size you dragged the panel to; it never grows past this.
+    var userSize: CGSize {
+        get { UserDefaults.standard.string(forKey: "ui.size").map(NSSizeFromString).flatMap { $0.width > 0 ? $0 : nil } ?? Layout.expanded }
+        set { UserDefaults.standard.set(NSStringFromSize(newValue), forKey: "ui.size") }
+    }
+    var onLayoutChange: (() -> Void)?
 
     var onModeChange: ((WidgetMode) -> Void)?
     var actions = WidgetActions()
@@ -71,6 +81,7 @@ struct WidgetActions {
     var toggleVisible: () -> Void = {}
     var resetPosition: () -> Void = {}
     var prepareTray: () -> Void = {}
+    var resized: (CGSize) -> Void = { _ in }
     var syncNow: () -> Void = {}
     var lockVault: () -> Void = {}
     var quit: () -> Void = {}
@@ -92,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggleVisible: { [weak self] in self?.toggleVisible() },
             resetPosition: { [weak self] in self?.resetPosition() },
             prepareTray: { [weak self] in self?.prepareTray() },
+            resized: { [weak self] size in self?.userResized(size) },
             syncNow: { [weak self] in self?.syncNow() },
             lockVault: { [weak self] in self?.vault.lock() },
             quit: { NSApp.terminate(nil) })
@@ -106,6 +118,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             resetPosition()
         }
         state.onModeChange = { [weak self] old in self?.applyMode(from: old) }
+        state.onLayoutChange = { [weak self] in
+            guard let self, self.state.mode == .expanded else { return }
+            let target = self.size(for: .expanded)
+            if abs(target.height - self.panel.frame.height) > 1 || abs(target.width - self.panel.frame.width) > 1 {
+                self.placeWindow(anchor: self.anchor, animate: true)
+            }
+        }
         moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.saveAnchor() }
         }
@@ -153,7 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch mode {
         case .bubble: return Layout.bubbleWindow
         case .pill: return Layout.pill
-        case .expanded: return Layout.expanded
+        case .expanded:
+            let user = state.userSize
+            guard let fit = state.fitHeight else { return user }
+            // +20 for the shadow margin around the card.
+            return CGSize(width: user.width, height: min(user.height, max(Layout.minExpanded.height, fit + 20)))
         }
     }
 
@@ -194,6 +217,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let a = anchor
         placeWindow(anchor: a, animate: old == .expanded || state.mode == .expanded)
         if state.mode == .expanded { panel.makeKey() }
+    }
+
+    private func userResized(_ size: CGSize) {
+        var cap = size.height
+        if let fit = state.fitHeight {
+            // On a tab that's shrunk to fit, dragging only sideways (or taller) shouldn't
+            // lower the height cap that the bigger tabs use. Dragging shorter than the fit does.
+            let fitted = min(state.userSize.height, fit + 20)
+            if size.height >= fitted - 1 { cap = max(state.userSize.height, size.height) }
+        }
+        state.userSize = CGSize(width: size.width, height: cap)
+        saveAnchor()
+        state.onLayoutChange?()
     }
 
     // MARK: Actions

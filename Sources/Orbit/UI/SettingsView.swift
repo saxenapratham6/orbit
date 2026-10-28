@@ -76,10 +76,10 @@ struct SettingsView: View {
                     if vault.state != .notSetUp {
                         Text("Backups are encrypted with a recovery passphrase so you can restore on a new Mac. Without one, losing this Mac means losing the vault.")
                             .font(.caption2).foregroundStyle(Color.dim)
-                        SecureField("Recovery passphrase (12+)", text: $recovery).textFieldStyle(.roundedBorder)
+                        SecureField("Recovery passphrase (16+ characters)", text: $recovery).textFieldStyle(.roundedBorder)
                         HStack {
-                            Button("Export backup…") { exportBackup() }.disabled(recovery.count < 12)
-                            Button("Import…") { importBackup() }.disabled(recovery.count < 12)
+                            Button("Export backup…") { exportBackup() }.disabled(recovery.count < 16)
+                            Button("Import…") { importBackup() }.disabled(recovery.count < 16)
                         }.font(.caption)
                         Button("Destroy vault…", role: .destructive) { confirmDestroy = true }.font(.caption)
                     }
@@ -94,6 +94,7 @@ struct SettingsView: View {
                 Button("Quit Orbit") { NSApp.terminate(nil) }.font(.caption)
             }
             .padding(14)
+            .reportsFitHeight()
         }
         .confirmationDialog("Destroy the vault? Every key in it is gone for good unless you exported a backup.", isPresented: $confirmDestroy) {
             Button("Destroy", role: .destructive) { vault.destroy() }
