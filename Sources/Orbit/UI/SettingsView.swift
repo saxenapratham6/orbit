@@ -53,7 +53,22 @@ struct SettingsView: View {
                 }
 
                 section("Reminders") {
-                    TextField("List name", text: $settings.listName).textFieldStyle(.roundedBorder)
+                    if engine.accessGranted {
+                        Picker("Save to", selection: $settings.listId) {
+                            Text("Default list\(defaultListLabel)").tag("")
+                            ForEach(engine.lists) { l in Text("\(l.title) · \(l.account)").tag(l.id) }
+                        }
+                        .onChange(of: settings.listId) { engine.refreshLists() }
+                        if let t = engine.target, t.account != "iCloud" {
+                            Text("“\(t.title)” is in \(t.account), so it won't appear on your iPhone. Pick an iCloud list for that.")
+                                .font(.caption2).foregroundStyle(.yellow)
+                        }
+                    } else {
+                        Button("Allow access to Reminders…") { Task { await engine.requestAccessAndRefresh() } }
+                        Button("Open Privacy Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders")!)
+                        }.font(.caption)
+                    }
                     Toggle("Check automatically", isOn: $settings.autoSync).onChange(of: settings.autoSync) { engine.reschedule() }
                     HStack {
                         Text("Every")
@@ -61,7 +76,7 @@ struct SettingsView: View {
                             ForEach([10.0, 15, 30, 60, 120], id: \.self) { Text("\(Int($0)) min").tag($0) }
                         }.labelsHidden().frame(width: 100).onChange(of: settings.intervalMinutes) { engine.reschedule() }
                     }
-                    Text("Anyone can add to your list: texts or emails to you starting with “remind:” or “#remind” always become reminders. You can also share the “\(settings.listName)” list from the Reminders app.")
+                    Text("Anyone can add to your list: texts or emails to you starting with “remind:” or “#remind” always become reminders. You can also share the list from the Reminders app.")
                         .font(.caption2).foregroundStyle(Color.dim)
                 }
 
@@ -99,6 +114,11 @@ struct SettingsView: View {
         .confirmationDialog("Destroy the vault? Every key in it is gone for good unless you exported a backup.", isPresented: $confirmDestroy) {
             Button("Destroy", role: .destructive) { vault.destroy() }
         }
+    }
+
+    private var defaultListLabel: String {
+        guard settings.listId.isEmpty, let t = engine.target else { return "" }
+        return " (\(t.title) · \(t.account))"
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

@@ -86,7 +86,7 @@ Sources: Calendar, iMessage/SMS, macOS notifications from any app (Slack, WhatsA
 and Canvas (API token, exact due dates, no AI needed). The AI is Claude (`claude-opus-5-5`, low effort, structured output) or local Ollama.
 
 New items are batched and the AI decides what's actionable, skipping promos, codes and chatter. It doesn't duplicate open reminders.
-Reminders go into a Reminders list called **Orbit**, with alarms, priority and source notes.
+Reminders go into your default Reminders list (iCloud, so they show up on your iPhone), with alarms, priority and source notes. Pick a different list in Settings › Reminders; the Reminders tab always shows where they are going.
 
 **Other people can add reminders for you.** Any text or email to you that starts with `remind:` or `#remind` always becomes a reminder.
 You can also share the Orbit list from the Reminders app, or use **From someone** in the quick-add box.

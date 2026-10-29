@@ -16,8 +16,18 @@ private struct EngineState: Codable {
     var created: [CreatedReminder] = []
 }
 
+struct ReminderList: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let account: String
+}
+
 @MainActor
 final class ReminderEngine: ObservableObject {
+    /// Every writable list across your accounts, and the one new reminders go to.
+    @Published private(set) var lists: [ReminderList] = []
+    @Published private(set) var target: ReminderList?
+    @Published private(set) var accessGranted = false
     @Published private(set) var syncing = false
     @Published private(set) var recent: [CreatedReminder] = []
     @Published private(set) var lastSync: Date?
@@ -35,6 +45,28 @@ final class ReminderEngine: ObservableObject {
         recent = state.created
         lastSync = state.lastSync
         reschedule()
+        NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.refreshLists() }
+        }
+        Task { await requestAccessAndRefresh() }
+    }
+
+    func requestAccessAndRefresh() async {
+        accessGranted = (try? await store.requestFullAccessToReminders()) ?? false
+        refreshLists()
+    }
+
+    func refreshLists() {
+        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else {
+            lists = []; target = nil; accessGranted = false
+            return
+        }
+        accessGranted = true
+        lists = store.calendars(for: .reminder)
+            .filter(\.allowsContentModifications)
+            .map { ReminderList(id: $0.calendarIdentifier, title: $0.title, account: $0.source.title) }
+            .sorted { ($0.account, $0.title) < ($1.account, $1.title) }
+        target = (try? list()).map { ReminderList(id: $0.calendarIdentifier, title: $0.title, account: $0.source.title) }
     }
 
     func reschedule() {
@@ -214,12 +246,17 @@ final class ReminderEngine: ObservableObject {
 
     // MARK: EventKit
 
+    /// The list you picked in Settings; otherwise your default Reminders list (the one Siri and your
+    /// iPhone use), so reminders show up where you already look and sync through iCloud.
     private func list() throws -> EKCalendar {
-        let name = settings.listName.isEmpty ? "Orbit" : settings.listName
-        if let c = store.calendars(for: .reminder).first(where: { $0.title == name }) { return c }
+        if !settings.listId.isEmpty, let c = store.calendar(withIdentifier: settings.listId), c.allowsContentModifications {
+            return c
+        }
+        if let c = store.defaultCalendarForNewReminders() { return c }
+        // No default list at all (fresh account): make one, preferring iCloud so it reaches your phone.
         let cal = EKCalendar(for: .reminder, eventStore: store)
-        cal.title = name
-        cal.source = store.defaultCalendarForNewReminders()?.source
+        cal.title = "Orbit"
+        cal.source = store.sources.first { $0.sourceType == .calDAV && $0.title == "iCloud" }
             ?? store.sources.first { $0.sourceType == .calDAV } ?? store.sources.first { $0.sourceType == .local }
         try store.saveCalendar(cal, commit: true)
         return cal

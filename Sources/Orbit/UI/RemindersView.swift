@@ -37,6 +37,7 @@ struct RemindersView: View {
                 .buttonStyle(.bordered).controlSize(.small).disabled(engine.syncing)
             }
 
+            destination
             if let s = engine.status { Text(s).font(.caption).foregroundStyle(Color.dim) }
             ForEach(engine.problems, id: \.self) { p in
                 Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.yellow)
@@ -45,7 +46,7 @@ struct RemindersView: View {
             MaybeScroll(engine.recent.count > 5) {
                 VStack(spacing: 6) {
                     if engine.recent.isEmpty {
-                        Text("Reminders Orbit creates show up here and in the “\(settings.listName)” list in Reminders.")
+                        Text("Reminders Orbit creates show up here and in \(engine.target.map { "your “\($0.title)” list" } ?? "Reminders").")
                             .font(.caption).foregroundStyle(Color.dim).multilineTextAlignment(.center).padding(.top, 20)
                     }
                     ForEach(engine.recent) { r in
@@ -72,6 +73,26 @@ struct RemindersView: View {
         }
         .padding(14)
         .reportsFitHeight(engine.recent.count <= 5)
+    }
+
+    /// Where reminders land, so it's obvious which list to look at on the Mac and the phone.
+    @ViewBuilder private var destination: some View {
+        HStack(spacing: 6) {
+            if let t = engine.target {
+                Image(systemName: t.account == "iCloud" ? "icloud" : "externaldrive").foregroundStyle(Tab.reminders.tint)
+                Text("Saving to **\(t.title)** · \(t.account)\(t.account == "iCloud" ? " · on your iPhone too" : "")")
+                    .font(.caption2).foregroundStyle(Color.dim).lineLimit(1)
+            } else {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.yellow)
+                Text("No access to Reminders yet").font(.caption2).foregroundStyle(.yellow)
+                Button("Allow") { Task { await engine.requestAccessAndRefresh() } }.font(.caption2)
+            }
+            Spacer()
+            Button("Open Reminders") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Reminders.app")) }
+                .buttonStyle(.plain).font(.caption2.weight(.semibold)).foregroundStyle(Tab.reminders.tint)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
     }
 
     private var sourcesLine: String {

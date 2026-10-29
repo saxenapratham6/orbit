@@ -51,6 +51,8 @@ final class Settings: ObservableObject {
     @Published var claudeModel: String { didSet { d.set(claudeModel, forKey: "ai.model") } }
     @Published var ollamaModel: String { didSet { d.set(ollamaModel, forKey: "ai.ollamaModel") } }
     @Published var listName: String { didSet { d.set(listName, forKey: "rem.list") } }
+    /// EventKit identifier of the list to save into; empty means your default Reminders list.
+    @Published var listId: String { didSet { d.set(listId, forKey: "rem.listId") } }
     @Published var intervalMinutes: Double { didSet { d.set(intervalMinutes, forKey: "rem.interval") } }
     @Published var autoSync: Bool { didSet { d.set(autoSync, forKey: "rem.auto") } }
 
@@ -66,6 +68,7 @@ final class Settings: ObservableObject {
         claudeModel = d.string(forKey: "ai.model") ?? "claude-opus-5-5"
         ollamaModel = d.string(forKey: "ai.ollamaModel") ?? "llama3.2"
         listName = d.string(forKey: "rem.list") ?? "Orbit"
+        listId = d.string(forKey: "rem.listId") ?? ""
         intervalMinutes = d.object(forKey: "rem.interval") as? Double ?? 30
         autoSync = d.object(forKey: "rem.auto") as? Bool ?? true
     }
