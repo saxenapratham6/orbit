@@ -2,35 +2,6 @@ import AppKit
 import SwiftUI
 import Carbon
 
-final class FloatingPanel: NSPanel {
-    init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: Layout.bubbleWindow.width, height: Layout.bubbleWindow.height),
-                   styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-                   backing: .buffered, defer: false)
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        isMovableByWindowBackground = true
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false   // SwiftUI draws its own shadow so the transparent hover area stays invisible
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-    }
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
-enum Layout {
-    static let bubble: CGFloat = 54
-    static let bubblePadding: CGFloat = 10
-    /// Wide enough for the hover tray; the empty part is transparent and lets clicks through.
-    static let bubbleWindow = CGSize(width: 300, height: 74)
-    static let pill = CGSize(width: 360, height: 84)
-    static let expanded = CGSize(width: 410, height: 560)
-    static let minExpanded = CGSize(width: 360, height: 200)
-    static let maxExpanded = CGSize(width: 900, height: 1100)
-}
-
 enum Tab: String, CaseIterable { case files, vault, reminders, settings }
 
 enum WidgetMode: String { case bubble, pill, expanded }
@@ -99,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var moveObserver: Any?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        EditShortcut.installMainMenu()
         state.actions = WidgetActions(
             toggleVisible: { [weak self] in self?.toggleVisible() },
             resetPosition: { [weak self] in self?.resetPosition() },
