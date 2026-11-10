@@ -265,28 +265,29 @@
     <style>
       * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
       [hidden] { display: none !important; }
-      .pill { background:#131317; color:#fff; border:1px solid #ffffff2e; border-radius:999px; padding:9px 15px; font-size:13px;
-              font-weight:600; cursor:pointer; box-shadow:0 6px 20px #0006; display:flex; gap:8px; align-items:center; }
-      .dot { width:18px; height:18px; flex:none; display:block; }
-      .card { width:340px; max-height:72vh; overflow:auto; background:#131317; color:#fff; border:1px solid #ffffff2e;
-              border-radius:16px; padding:14px; box-shadow:0 10px 34px #0008; font-size:13px; }
+      .pill { background:#121214; color:#fff; border:1px solid #ffffff26; border-radius:999px; padding:8px 15px 8px 9px; font-size:13px;
+              font-weight:600; cursor:pointer; box-shadow:0 6px 20px #0004; display:flex; gap:8px; align-items:center; }
+      .dot { width:22px; height:22px; flex:none; display:block; }
+      .card { width:340px; max-height:72vh; overflow:auto; background:#121214; color:#fff; border:1px solid #ffffff1f;
+              border-radius:22px; padding:14px; box-shadow:0 12px 36px #00000080; font-size:13px; }
       .head { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; margin-bottom:10px; }
-      .head span { flex:1; } .x { cursor:pointer; opacity:.7; font-size:16px; padding:0 4px; }
-      button.main { width:100%; border:0; border-radius:10px; padding:10px; font-weight:700; font-size:13px; cursor:pointer;
-                    background:linear-gradient(#72e58c,#4dc76b); color:#06210e; }
-      button.ghost { border:1px solid #ffffff33; background:#ffffff14; color:#fff; border-radius:8px; padding:7px 10px;
-                     font-size:12px; cursor:pointer; flex:1; }
+      .head span { flex:1; } .x { cursor:pointer; opacity:.6; font-size:15px; padding:0 4px; }
+      button.main { width:100%; border:0; border-radius:999px; padding:11px; font-weight:700; font-size:13px; cursor:pointer;
+                    background:linear-gradient(#bdf583,#a3ea63); color:#0f140d; }
+      button.ghost { border:0; background:#ffffff1c; color:#fff; border-radius:999px; padding:8px 10px;
+                     font-size:12px; font-weight:600; cursor:pointer; flex:1; }
       button:disabled { opacity:.5; cursor:default; }
-      .status { color:#ffffffb0; margin:10px 0 4px; line-height:1.45; } .err { color:#ffb86b; }
-      .q { margin-top:10px; } .q label { display:block; color:#ffffffd9; margin-bottom:4px; line-height:1.35; }
-      .q input, .q select, .q textarea { width:100%; background:#ffffff14; color:#fff; border:1px solid #ffffff33; border-radius:8px;
+      .status { color:#ffffffa6; margin:10px 0 4px; line-height:1.45; } .err { color:#ffbd52; }
+      .q { margin-top:10px; background:#ffffff0f; border-radius:14px; padding:10px; }
+      .q label { display:block; color:#fff; font-weight:600; margin-bottom:6px; line-height:1.35; }
+      .q input, .q select, .q textarea { width:100%; background:#ffffff1c; color:#fff; border:0; border-radius:10px;
                     padding:7px 8px; font-size:13px; } .q select option { color:#000; }
-      .row { display:flex; gap:8px; margin-top:10px; } .legend { color:#ffffff8c; font-size:11px; margin-top:8px; line-height:1.5; }
-      b.g { color:#72e58c; } b.y { color:#ffd166; } b.o { color:#ffb86b; }
+      .row { display:flex; gap:8px; margin-top:10px; } .legend { color:#ffffff80; font-size:11px; margin-top:10px; line-height:1.5; }
+      b.g { color:#8ee05a; } b.y { color:#ffd166; } b.o { color:#ffb86b; }
     </style>
-    <div class="pill" id="pill"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="url(#og)"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2"/></g></svg>Orbit autofill</div>
+    <div class="pill" id="pill"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="#121214"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#b3f273" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2" fill="#b3f273"/></g></svg>Orbit autofill</div>
     <div class="card" id="card" hidden>
-      <div class="head"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="url(#og2)"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2"/></g></svg><span>Orbit</span><div class="x" id="close">✕</div></div>
+      <div class="head"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="#121214"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#b3f273" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2" fill="#b3f273"/></g></svg><span>Orbit</span><div class="x" id="close">✕</div></div>
       <button class="main" id="go">Autofill this page</button>
       <div class="status" id="status"></div>
       <div id="asks"></div>

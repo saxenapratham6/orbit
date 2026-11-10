@@ -27,7 +27,7 @@ struct JobsView: View {
                     }
                 }
                 if let b = jobs.busy { HStack { ProgressView().controlSize(.small); Text(b).font(.caption).foregroundStyle(Color.dim) } }
-                if let e = jobs.error { Text(e).font(.caption).foregroundStyle(.red) }
+                if let e = jobs.error { Text(e).font(.caption).foregroundStyle(Theme.bad) }
                 if let t = jobs.toast {
                     Text(t).font(.caption).foregroundStyle(Tab.jobs.tint)
                         .task(id: t) { try? await Task.sleep(for: .seconds(3)); jobs.toast = nil }
@@ -70,7 +70,7 @@ struct JobsView: View {
             segment("applied", "Applied", "paperplane", jobs.data.applications.count)
         }
         .padding(4)
-        .background(Capsule().fill(Color.white.opacity(0.07)))
+        .background(Capsule().fill(Theme.card))
     }
 
     private func segment(_ id: String, _ title: String, _ icon: String, _ count: Int) -> some View {
@@ -81,12 +81,13 @@ struct JobsView: View {
                 if count > 0 {
                     Text("\(count)").font(.system(size: 10, weight: .bold, design: .rounded))
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.white.opacity(section == id ? 0.25 : 0.12)))
+                        .foregroundStyle(section == id ? Theme.onAccent : Theme.ink).background(Capsule().fill(section == id ? Theme.lime : Theme.tone(0.10)))
                 }
             }
             .frame(maxWidth: .infinity).padding(.vertical, 7)
-            .background(Capsule().fill(section == id ? Tab.jobs.tint.opacity(0.32) : Color.clear))
-            .foregroundStyle(section == id ? Color.white : Color.dim)
+            .background(Capsule().fill(section == id ? Theme.control : Color.clear)
+                .shadow(color: .black.opacity(section == id ? 0.08 : 0), radius: 2, y: 1))
+            .foregroundStyle(section == id ? Theme.ink : Color.dim)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -107,20 +108,20 @@ struct JobsView: View {
                     Text(initials)
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .frame(width: 48, height: 48)
-                        .background(Circle().fill(LinearGradient(colors: [Tab.jobs.tint, Tab.files.tint],
-                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        .foregroundStyle(Theme.onAccent)
+                        .background(Circle().fill(Theme.lime))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("\(p.firstName) \(p.lastName)").font(.system(size: 16, weight: .bold, design: .rounded))
                         if let role, !role.title.isEmpty {
                             Text([role.title, role.company].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: 11, weight: .medium)).foregroundStyle(Tab.jobs.tint).lineLimit(1)
+                                .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.lime).lineLimit(1)
                         }
                     }
                     Spacer()
                     Button { withAnimation(.easeOut(duration: 0.15)) { editBasics.toggle() } } label: {
                         Image(systemName: editBasics ? "checkmark" : "pencil").font(.system(size: 12, weight: .bold))
                             .frame(width: 28, height: 28)
-                            .background(Circle().fill(editBasics ? Tab.jobs.tint.opacity(0.4) : Color.white.opacity(0.1)))
+                            .background(Circle().fill(editBasics ? Theme.lime.opacity(0.35) : Color.white.opacity(0.12)))
                     }
                     .buttonStyle(.plain).help(editBasics ? "Done" : "Edit contact details")
                 }
@@ -141,10 +142,10 @@ struct JobsView: View {
                     stat(p.skills.count, "Skills", "sparkles")
                 }
                 HStack(spacing: 10) {
-                    Image(systemName: "doc.text.fill").font(.system(size: 15)).foregroundStyle(Tab.jobs.tint)
+                    Image(systemName: "doc.text.fill").font(.system(size: 15)).foregroundStyle(Theme.lime)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(jobs.data.resumeName).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                        Text("Attached to applications automatically").font(.system(size: 10)).foregroundStyle(Color.dim)
+                        Text("Attached to applications automatically").font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.6))
                     }
                     Spacer()
                     Button("Replace") { jobs.pickResume() }.buttonStyle(ChipButtonStyle()).disabled(jobs.busy != nil)
@@ -152,12 +153,10 @@ struct JobsView: View {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
             }
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(LinearGradient(colors: [Tab.jobs.tint.opacity(0.16), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tab.jobs.tint.opacity(0.22)))
-            )
+            .padding(16)
+            .foregroundStyle(Theme.ink)
+            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.hero)
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.lime.opacity(0.22))))
 
             // Browser setup
             VStack(alignment: .leading, spacing: 10) {
@@ -180,7 +179,7 @@ struct JobsView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
 
             HStack {
                 Spacer()
@@ -193,27 +192,27 @@ struct JobsView: View {
     @ViewBuilder private func contact(_ icon: String, _ text: String) -> some View {
         if !text.isEmpty {
             HStack(spacing: 7) {
-                Image(systemName: icon).font(.system(size: 10)).frame(width: 14).foregroundStyle(Color.dim)
-                Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.85)).lineLimit(1).truncationMode(.middle)
+                Image(systemName: icon).font(.system(size: 10)).frame(width: 14).foregroundStyle(Color.white.opacity(0.5))
+                Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.88)).lineLimit(1).truncationMode(.middle)
             }
         }
     }
 
     private func stat(_ n: Int, _ label: String, _ icon: String) -> some View {
         VStack(spacing: 2) {
-            Text("\(n)").font(.system(size: 17, weight: .bold, design: .rounded))
-            Label(label, systemImage: icon).labelStyle(.titleOnly).font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.dim)
+            Text("\(n)").font(.system(size: 19, weight: .bold, design: .rounded))
+            Label(label, systemImage: icon).labelStyle(.titleOnly).font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.white.opacity(0.55))
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+        .frame(maxWidth: .infinity).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.09)))
     }
 
     private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text("\(n)").font(.system(size: 10, weight: .bold, design: .rounded))
                 .frame(width: 18, height: 18)
-                .background(Circle().fill(Tab.jobs.tint.opacity(0.3)))
-            Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(Theme.onAccent).background(Circle().fill(Theme.lime))
+            Text(text).font(.system(size: 11)).foregroundStyle(Theme.tone(0.85)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -261,7 +260,7 @@ struct JobsView: View {
         if q.contains("hear about") || q.contains("referr") { return ("megaphone.fill", Tab.files.tint) }
         if q.contains("start") || q.contains("available") || q.contains("notice") { return ("calendar", Tab.reminders.tint) }
         if q.contains("reloc") || q.contains("hybrid") || q.contains("office") || q.contains("remote") || q.contains("location") { return ("mappin.and.ellipse", Tab.files.tint) }
-        return ("text.bubble.fill", Color(white: 0.75))
+        return ("text.bubble.fill", Theme.neutral)
     }
 
     private var answers: some View {
@@ -279,9 +278,7 @@ struct JobsView: View {
                     .font(.system(size: 10)).foregroundStyle(Color.dim)
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(LinearGradient(colors: [Tab.jobs.tint.opacity(0.16), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tab.jobs.tint.opacity(0.22))))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
 
             if jobs.data.answers.count > 6 {
                 HStack(spacing: 7) {
@@ -292,7 +289,7 @@ struct JobsView: View {
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Capsule().fill(Color.white.opacity(0.07)))
+                .background(Capsule().fill(Theme.card))
             }
 
             if jobs.data.answers.isEmpty {
@@ -304,7 +301,7 @@ struct JobsView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: style.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(style.1)
                         .frame(width: 30, height: 30)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(style.1.opacity(0.16)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
                     VStack(alignment: .leading, spacing: 5) {
                         Text(a.question.trimmingCharacters(in: CharacterSet(charactersIn: ": *")))
                             .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim).lineLimit(3)
@@ -331,8 +328,7 @@ struct JobsView: View {
                 }
                 .padding(11)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
             }
         }
     }
@@ -370,7 +366,7 @@ struct JobsView: View {
                     Text(String(app.company.prefix(1)).uppercased())
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .frame(width: 32, height: 32)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(0.22)))
+                        .foregroundStyle(Theme.ink).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(app.title.isEmpty ? app.url : app.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                         Text("\(app.company.capitalized) · \(app.date.formatted(date: .abbreviated, time: .omitted))")
@@ -386,8 +382,8 @@ struct JobsView: View {
                     } label: {
                         Text(app.status).font(.system(size: 10, weight: .bold, design: .rounded))
                             .padding(.horizontal, 9).padding(.vertical, 4)
-                            .background(Capsule().fill(tint.opacity(0.25)))
-                            .foregroundStyle(Color.white)
+                            .background(Capsule().fill(app.status == "Applied" ? Theme.control : tint.opacity(0.18)))
+                            .foregroundStyle(app.status == "Applied" ? Theme.ink : tint)
                     }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     if let u = URL(string: app.url) {
@@ -395,24 +391,24 @@ struct JobsView: View {
                     }
                 }
                 .padding(11)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.07))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
             }
         }
     }
 }
 
-/// Small capsule button that matches the dark panel (system bordered buttons look grey and heavy here).
+/// Capsule button. Plain = soft grey pill; with a tint = the lime primary pill.
 struct ChipButtonStyle: ButtonStyle {
-    var tint: Color = .white
+    var tint: Color? = nil
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
+        let primary = tint != nil
         configuration.label
             .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .padding(.horizontal, 11).padding(.vertical, 6)
-            .background(Capsule().fill(tint.opacity(tint == .white ? (configuration.isPressed ? 0.2 : 0.11) : (configuration.isPressed ? 0.45 : 0.3))))
-            .foregroundStyle(Color.white)
-            .opacity(enabled ? 1 : 0.5)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Capsule().fill(primary ? Theme.lime : Theme.control))
+            .foregroundStyle(primary ? Theme.onAccent : Theme.ink)
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
 }

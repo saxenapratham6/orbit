@@ -3,7 +3,26 @@ import UniformTypeIdentifiers
 
 extension Color {
     /// Secondary text with fixed contrast (system .secondary fades when the panel isn't focused).
-    static let dim = Color.white.opacity(0.68)
+    static let dim = Color.white.opacity(0.58)
+}
+
+/// Dark palette in the same spirit as the reference: near-black panel, soft rounded cards,
+/// pill controls, white ink and a lime accent for primary actions.
+enum Theme {
+    static let bg = Color(red: 0.072, green: 0.072, blue: 0.082)
+    static let card = Color.white.opacity(0.06)
+    /// Fill for controls sitting on a card: fields, pills, icon buttons, selected tabs.
+    static let control = Color.white.opacity(0.11)
+    static let hero = Color.white.opacity(0.07)
+    static let ink = Color.white.opacity(0.96)
+    static let onAccent = Color(red: 0.06, green: 0.08, blue: 0.05)
+    static let lime = Color(red: 0.70, green: 0.95, blue: 0.45)
+    static let limeDeep = Color(red: 0.56, green: 0.86, blue: 0.33)
+    static let neutral = Color(white: 0.72)
+    static let warn = Color(red: 1.0, green: 0.74, blue: 0.32)
+    static let bad = Color(red: 1.0, green: 0.47, blue: 0.47)
+    /// Neutral overlay at a given strength (dividers, hairlines, quiet fills).
+    static func tone(_ o: Double) -> Color { Color.white.opacity(o) }
 }
 
 extension Tab {
@@ -27,11 +46,11 @@ extension Tab {
     }
     var tint: Color {
         switch self {
-        case .files: return Color(red: 0.36, green: 0.62, blue: 1.0)
-        case .vault: return Color(red: 0.30, green: 0.85, blue: 0.62)
-        case .reminders: return Color(red: 1.0, green: 0.62, blue: 0.30)
-        case .jobs: return Color(red: 0.72, green: 0.56, blue: 1.0)
-        case .settings: return Color(white: 0.7)
+        case .files: return Color(red: 0.42, green: 0.66, blue: 1.0)
+        case .vault: return Color(red: 0.36, green: 0.86, blue: 0.62)
+        case .reminders: return Color(red: 1.0, green: 0.64, blue: 0.34)
+        case .jobs: return Color(red: 0.72, green: 0.58, blue: 1.0)
+        case .settings: return Theme.neutral
         }
     }
 }
@@ -57,7 +76,7 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: state.mode == .bubble ? (state.opensLeft ? .trailing : .leading) : .center)
-        .foregroundStyle(Color.white)
+        .foregroundStyle(Theme.ink)
         .environment(\.colorScheme, .dark)
         // A non-activating panel is rarely "key"; don't let SwiftUI grey everything out.
         .environment(\.controlActiveState, .key)
@@ -79,17 +98,12 @@ struct Surface<Content: View>: View {
 
     var body: some View {
         ZStack {
-            // Blur alone washes out over light windows; a near-opaque dark layer keeps text readable anywhere.
-            ZStack {
-                VisualEffect()
-                Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.94)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Theme.bg)
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(highlight ? Tab.files.tint : Color.white.opacity(0.16), lineWidth: highlight ? 2 : 1)
+                .strokeBorder(highlight ? Tab.files.tint : Theme.tone(0.10), lineWidth: highlight ? 2 : 1)
             content
         }
-        .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+        .shadow(color: .black.opacity(0.4), radius: 9, y: 4)
     }
 }
 
@@ -127,14 +141,14 @@ struct BubbleView: View {
                 .overlay(
                     // While syncing, a light arc circles the logo.
                     Circle().trim(from: 0, to: 0.28)
-                        .stroke(Color.white.opacity(engine.syncing ? 0.95 : 0), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .stroke(Theme.tone(engine.syncing ? 0.95 : 0), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .padding(2.5)
                         .rotationEffect(.degrees(engine.syncing && spin ? 360 : 0))
                         .animation(engine.syncing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: spin)
                         .animation(engine.syncing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: engine.syncing)
                         .onAppear { spin = true }
                 )
-                .overlay(Circle().strokeBorder(Color.white.opacity(revealed ? 0.55 : 0.22), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Theme.tone(revealed ? 0.55 : 0.22), lineWidth: 1))
                 .frame(width: Layout.bubble, height: Layout.bubble)
                 .scaleEffect(overBubble ? 1.07 : 1)
                 .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
@@ -177,8 +191,8 @@ struct BubbleView: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(
-            Capsule().fill(Color(red: 0.08, green: 0.08, blue: 0.1).opacity(0.95))
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.15)))
+            Capsule().fill(Theme.bg)
+                .overlay(Capsule().strokeBorder(Theme.tone(0.15)))
                 .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
                 .scaleEffect(x: revealed ? 1 : 0.1, anchor: state.opensLeft ? .trailing : .leading)
                 .opacity(revealed ? 1 : 0)
@@ -276,29 +290,35 @@ struct ExpandedView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                ForEach(Tab.allCases, id: \.self) { tab in
-                    Button { state.tab = tab } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: tab.icon)
-                            if state.tab == tab && tab != .settings { Text(tab.title) }
+                HStack(spacing: 2) {
+                    ForEach(Tab.allCases, id: \.self) { tab in
+                        Button { state.tab = tab } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: tab.icon).foregroundStyle(state.tab == tab ? tab.tint : Color.dim)
+                                if state.tab == tab && tab != .settings { Text(tab.title) }
+                            }
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Capsule().fill(state.tab == tab ? Theme.control : Color.clear)
+                                .shadow(color: .black.opacity(state.tab == tab ? 0.08 : 0), radius: 2, y: 1))
+                            .foregroundStyle(Theme.ink)
+                            .contentShape(Capsule())
                         }
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .padding(.horizontal, 10).padding(.vertical, 7)
-                        .background(Capsule().fill(state.tab == tab ? tab.tint.opacity(0.25) : .clear))
-                        .foregroundStyle(state.tab == tab ? tab.tint : Color.dim)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(3)
+                .background(Capsule().fill(Theme.card))
                 Spacer()
                 Menu { WidgetMenu() } label: {
                     Image(systemName: "ellipsis").font(.system(size: 12, weight: .bold))
-                        .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.1)))
+                        .frame(width: 26, height: 26).background(Circle().fill(Theme.tone(0.1)))
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26)
                 Button { state.collapse() } label: {
                     Group {
                         if state.collapsedStyle == .bubble { OrbitLogo(size: 26, circular: true) }
-                        else { Image(systemName: "chevron.up").font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.1))) }
+                        else { Image(systemName: "chevron.up").font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26).background(Circle().fill(Theme.tone(0.1))) }
                     }
                 }
                 .buttonStyle(.plain)
@@ -323,7 +343,7 @@ struct ExpandedView: View {
             .buttonStyle(ChipButtonStyle())
             .toggleStyle(.switch)
             .controlSize(.small)
-            .tint(state.tab.tint)
+            .tint(Theme.limeDeep)
         }
         // Tabs that know their natural height report it; the window then shrinks to fit (never past the size you set).
         .onPreferenceChange(FitHeightKey.self) { h in
@@ -386,7 +406,7 @@ struct ResizeGrip: NSViewRepresentable {
                                                      : .frameResize(position: .bottomRight, directions: .all))
         }
         override func draw(_ dirtyRect: NSRect) {
-            NSColor.white.withAlphaComponent(0.35).setStroke()
+            NSColor.white.withAlphaComponent(0.32).setStroke()
             for i in 0..<3 {
                 let o = CGFloat(i) * 4 + 4
                 let p = NSBezierPath()
@@ -452,8 +472,7 @@ struct Card<Content: View>: View {
         content
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
     }
 }
 
@@ -463,9 +482,10 @@ struct OrbitFieldStyle: TextFieldStyle {
         configuration
             .textFieldStyle(.plain)
             .font(.system(size: 12))
+            .foregroundStyle(Theme.ink)
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.28))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.12))))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control)
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.tone(0.07))))
     }
 }
 
@@ -473,11 +493,11 @@ struct OrbitFieldStyle: TextFieldStyle {
 struct SectionHeader: View {
     let title: String
     let icon: String
-    var tint: Color = .white
+    var tint: Color = Theme.ink
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
-                .frame(width: 22, height: 22).background(Circle().fill(tint.opacity(0.18)))
+                .frame(width: 22, height: 22).background(Circle().fill(Theme.control))
             Text(title).font(.system(size: 12, weight: .semibold, design: .rounded))
         }
     }
@@ -486,15 +506,15 @@ struct SectionHeader: View {
 /// Round icon button for row actions (edit, delete, reveal, copy).
 struct IconButton: View {
     let icon: String
-    var tint: Color = .white
+    var tint: Color = Theme.neutral
     var help: String = ""
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(tint == .white ? Color.white.opacity(0.8) : tint)
+                .foregroundStyle(tint)
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(tint.opacity(tint == .white ? 0.09 : 0.16)))
+                .background(Circle().fill(Theme.control))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain).help(help)
@@ -504,7 +524,7 @@ struct IconButton: View {
 struct PillButton: View {
     let title: String
     let icon: String
-    var tint: Color = .white
+    var tint: Color = Theme.ink
     let action: () -> Void
     var body: some View {
         Button(action: action) {

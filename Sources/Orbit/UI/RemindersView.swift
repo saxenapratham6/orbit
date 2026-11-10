@@ -42,7 +42,7 @@ struct RemindersView: View {
             if let s = engine.status { Text(s).font(.caption).foregroundStyle(Color.dim) }
             if !accessProblems.isEmpty { accessCard }
             ForEach(engine.problems.filter { !$0.contains("Full Disk Access") }, id: \.self) { p in
-                Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.yellow)
+                Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(Theme.warn)
             }
 
             MaybeScroll(engine.recent.count > 5) {
@@ -65,7 +65,7 @@ struct RemindersView: View {
                                 .foregroundStyle(Color.dim).help("Remove from Reminders")
                         }
                         .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.09)))
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
                     }
                 }
             }
@@ -85,8 +85,8 @@ struct RemindersView: View {
                 Text("Saving to **\(t.title)** · \(t.account)\(t.account == "iCloud" ? " · on your iPhone too" : "")")
                     .font(.caption2).foregroundStyle(Color.dim).lineLimit(1)
             } else {
-                Image(systemName: "exclamationmark.triangle").foregroundStyle(.yellow)
-                Text("No access to Reminders yet").font(.caption2).foregroundStyle(.yellow)
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warn)
+                Text("No access to Reminders yet").font(.caption2).foregroundStyle(Theme.warn)
                 Button("Allow") { Task { await engine.requestAccessAndRefresh() } }.font(.caption2)
             }
             Spacer()
@@ -94,7 +94,7 @@ struct RemindersView: View {
                 .buttonStyle(.plain).font(.caption2.weight(.semibold)).foregroundStyle(Tab.reminders.tint)
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
     }
 
     /// Sources blocked by macOS until Orbit has Full Disk Access ("Messages", "Notifications").

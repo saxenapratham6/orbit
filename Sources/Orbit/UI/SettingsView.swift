@@ -61,7 +61,7 @@ struct SettingsView: View {
                         .onChange(of: settings.listId) { engine.refreshLists() }
                         if let t = engine.target, t.account != "iCloud" {
                             Text("“\(t.title)” is in \(t.account), so it won't appear on your iPhone. Pick an iCloud list for that.")
-                                .font(.caption2).foregroundStyle(.yellow)
+                                .font(.caption2).foregroundStyle(Theme.warn)
                         }
                     } else {
                         Button("Allow access to Reminders…") { Task { await engine.requestAccessAndRefresh() } }
@@ -124,12 +124,12 @@ struct SettingsView: View {
     private static let icons = ["AI": "sparkles", "Reminder sources": "tray.and.arrow.down", "Reminders": "checklist",
                                 "Vault": "lock.shield", "CLI": "terminal"]
     private static let tints = ["AI": Tab.jobs.tint, "Reminder sources": Tab.files.tint, "Reminders": Tab.reminders.tint,
-                                "Vault": Tab.vault.tint, "CLI": Color(white: 0.8)]
+                                "Vault": Tab.vault.tint, "CLI": Theme.neutral]
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(title: title, icon: Self.icons[title] ?? "gearshape", tint: Self.tints[title] ?? Color(white: 0.8))
+                SectionHeader(title: title, icon: Self.icons[title] ?? "gearshape", tint: Self.tints[title] ?? Theme.neutral)
                 content()
             }
             .font(.system(size: 12))

@@ -16,7 +16,7 @@ struct MenuPanelView: View {
                 tile(vault.state == .unlocked ? "Unlocked" : "Vault", vault.state == .unlocked ? "lock.open" : "lock.shield", Tab.vault.tint) { go(.vault) }
                 tile("Reminders", "checklist", Tab.reminders.tint) { go(.reminders) }
                 tile("Jobs", "briefcase", Tab.jobs.tint) { go(.jobs) }
-                tile("Settings", "gearshape", Color(white: 0.75)) { go(.settings) }
+                tile("Settings", "gearshape", Theme.neutral) { go(.settings) }
             }
             HStack(spacing: 8) {
                 Button { state.actions.syncNow() } label: {
@@ -25,9 +25,8 @@ struct MenuPanelView: View {
                         Text(engine.syncing ? "Syncing…" : "Sync Reminders").fontWeight(.bold)
                     }
                     .frame(maxWidth: .infinity).frame(height: 44)
-                    .background(Capsule().fill(LinearGradient(colors: [Color(red: 0.45, green: 0.9, blue: 0.55), Color(red: 0.3, green: 0.78, blue: 0.42)],
-                                                              startPoint: .top, endPoint: .bottom)))
-                    .foregroundStyle(Color.black)
+                    .background(Capsule().fill(LinearGradient(colors: [Theme.lime, Theme.limeDeep], startPoint: .top, endPoint: .bottom)))
+                    .foregroundStyle(Theme.onAccent)
                 }
                 .buttonStyle(.plain)
                 .disabled(engine.syncing)
@@ -35,11 +34,11 @@ struct MenuPanelView: View {
                     Label(vault.state == .unlocked ? "Lock" : "Unlock", systemImage: vault.state == .unlocked ? "lock" : "touchid")
                         .fontWeight(.semibold)
                         .frame(width: 110, height: 44)
-                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                        .background(Capsule().fill(Theme.tone(0.1)))
                 }
                 .buttonStyle(.plain)
             }
-            Divider().overlay(Color.white.opacity(0.2))
+            Divider().overlay(Theme.tone(0.2))
             VStack(alignment: .leading, spacing: 2) {
                 row(state.visible ? "Hide Widget" : "Show Widget", state.visible ? "rectangle.bottomhalf.inset.filled" : "rectangle.inset.filled", "⌥⌘O") {
                     state.actions.toggleVisible()
@@ -60,8 +59,8 @@ struct MenuPanelView: View {
         }
         .padding(16)
         .frame(width: 340)
-        .background(Color(red: 0.09, green: 0.09, blue: 0.11))
-        .foregroundStyle(Color.white)
+        .background(Theme.bg)
+        .foregroundStyle(Theme.ink)
         .environment(\.colorScheme, .dark)
     }
 
@@ -82,7 +81,7 @@ struct MenuPanelView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
     }
 
     private func chip(_ text: String, _ tint: Color) -> some View {
@@ -98,7 +97,7 @@ struct MenuPanelView: View {
                 Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity).frame(height: 64)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.card))
         }
         .buttonStyle(HoverButtonStyle())
     }
@@ -133,7 +132,7 @@ struct HoverButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(RoundedRectangle(cornerRadius: rowStyle ? 8 : 14, style: .continuous)
-                .fill(Color.white.opacity(configuration.isPressed ? 0.16 : hover ? 0.1 : 0)))
+                .fill(Theme.tone(configuration.isPressed ? 0.16 : hover ? 0.1 : 0)))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .onHover { hover = $0 }
             .animation(.easeOut(duration: 0.12), value: hover)

@@ -21,7 +21,7 @@ struct VaultView: View {
             case .locked: locked
             case .unlocked: unlocked
             }
-            if let e = vault.error { Text(e).font(.caption).foregroundStyle(.red) }
+            if let e = vault.error { Text(e).font(.caption).foregroundStyle(Theme.bad) }
             if let t = vault.toast {
                 Text(t).font(.caption).foregroundStyle(Tab.vault.tint)
                     .task(id: t) { try? await Task.sleep(for: .seconds(3)); vault.toast = nil }
@@ -91,7 +91,7 @@ struct VaultView: View {
                 Button { adding.toggle() } label: { Image(systemName: adding ? "xmark" : "plus") }.buttonStyle(.plain)
                 Button { vault.lock() } label: { Image(systemName: "lock") }.buttonStyle(.plain).help("Lock now")
             }
-            .padding(8).background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.10)))
+            .padding(8).background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
 
             if adding {
                 Card {
@@ -159,6 +159,6 @@ struct VaultView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 18)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.09)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
     }
 }

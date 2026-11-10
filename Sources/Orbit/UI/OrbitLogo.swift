@@ -19,19 +19,23 @@ enum OrbitBrand {
         return CGGradient(colorSpace: cs, colorComponents: comps, locations: [0, 0.36, 0.7, 1], count: stops.count)!
     }
 
-    /// Fills `rect` (clip first for a shape) with the brand gradient and a soft top-left highlight.
+    static let ink = CGColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1)
+    static let lime = CGColor(srgbRed: 0.70, green: 0.95, blue: 0.45, alpha: 1)
+
+    /// Fills `rect` (clip first for a shape) with the near-black tile and a soft lift at the top-left.
     static func drawBackground(_ ctx: CGContext, in rect: CGRect, yDown: Bool) {
-        let top = yDown ? rect.minY : rect.maxY, bottom = yDown ? rect.maxY : rect.minY
-        ctx.drawLinearGradient(gradient(), start: CGPoint(x: rect.minX, y: top), end: CGPoint(x: rect.maxX, y: bottom), options: [])
+        ctx.setFillColor(ink)
+        ctx.fill(rect)
         let cs = CGColorSpace(name: CGColorSpace.sRGB)!
-        let glowStops: [CGFloat] = [1, 1, 1, 0.32, 1, 1, 1, 0]
+        let glowStops: [CGFloat] = [1, 1, 1, 0.16, 1, 1, 1, 0]
         let glow = CGGradient(colorSpace: cs, colorComponents: glowStops, locations: [0, 1], count: 2)!
-        let c = CGPoint(x: rect.minX + rect.width * 0.28, y: yDown ? rect.minY + rect.height * 0.2 : rect.maxY - rect.height * 0.2)
-        ctx.drawRadialGradient(glow, startCenter: c, startRadius: 0, endCenter: c, endRadius: rect.width * 0.7, options: [])
+        let c = CGPoint(x: rect.minX + rect.width * 0.25, y: yDown ? rect.minY + rect.height * 0.15 : rect.maxY - rect.height * 0.15)
+        ctx.drawRadialGradient(glow, startCenter: c, startRadius: 0, endCenter: c, endRadius: rect.width * 0.75, options: [])
     }
 
     /// The planet-and-ring mark, centred in `rect`. `yDown` is true for SwiftUI canvases.
-    static func drawGlyph(_ ctx: CGContext, in rect: CGRect, color: CGColor, yDown: Bool) {
+    static func drawGlyph(_ ctx: CGContext, in rect: CGRect, color: CGColor, accent: CGColor? = nil, yDown: Bool) {
+        let ring = accent ?? color
         let s = min(rect.width, rect.height)
         ctx.saveGState()
         ctx.translateBy(x: rect.midX, y: rect.midY)
@@ -55,6 +59,7 @@ enum OrbitBrand {
         }
         // Far side of the ring, then the planet in front of it.
         ctx.setLineWidth(line)
+        ctx.setStrokeColor(ring)
         ctx.addPath(arc(0.12, .pi - 0.12)); ctx.strokePath()
         ctx.fillEllipse(in: CGRect(x: -planet, y: -planet, width: planet * 2, height: planet * 2))
         // Near side: cut a gap through the planet so the ring reads as passing in front.
@@ -67,6 +72,7 @@ enum OrbitBrand {
         ctx.setLineWidth(line)
         ctx.addPath(arc(.pi - 0.12, 2 * .pi + 0.12)); ctx.strokePath()
         // A small moon up and to the right.
+        ctx.setFillColor(ring)
         let moon = CGPoint(x: 0.17 * s, y: 0.31 * s)
         let r = 0.05 * s
         ctx.fillEllipse(in: CGRect(x: moon.x - r, y: moon.y - r, width: r * 2, height: r * 2))
@@ -106,7 +112,7 @@ enum OrbitBrand {
         ctx.addPath(shape); ctx.clip()
         drawBackground(ctx, in: body, yDown: false)
         ctx.setShadow(offset: CGSize(width: 0, height: -body.width * 0.012), blur: body.width * 0.03, color: CGColor(gray: 0, alpha: 0.22))
-        drawGlyph(ctx, in: body.insetBy(dx: body.width * 0.06, dy: body.width * 0.06), color: CGColor(gray: 1, alpha: 1), yDown: false)
+        drawGlyph(ctx, in: body.insetBy(dx: body.width * 0.06, dy: body.width * 0.06), color: CGColor(gray: 1, alpha: 1), accent: lime, yDown: false)
         ctx.restoreGState()
         return ctx.makeImage()!
     }
@@ -126,7 +132,7 @@ struct OrbitLogo: View {
                 ctx.addPath(path); ctx.clip()
                 OrbitBrand.drawBackground(ctx, in: rect, yDown: true)
                 let inset = rect.width * (circular ? 0.1 : 0.06)
-                OrbitBrand.drawGlyph(ctx, in: rect.insetBy(dx: inset, dy: inset), color: CGColor(gray: 1, alpha: 1), yDown: true)
+                OrbitBrand.drawGlyph(ctx, in: rect.insetBy(dx: inset, dy: inset), color: CGColor(gray: 1, alpha: 1), accent: OrbitBrand.lime, yDown: true)
             }
         }
         .frame(width: size, height: size)

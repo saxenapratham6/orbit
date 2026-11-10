@@ -21,7 +21,7 @@ struct FilesView: View {
                     HStack { ProgressView().controlSize(.small); Text(working).font(.caption).foregroundStyle(Color.dim) }
                 }
                 if let errorText {
-                    Text(errorText).font(.caption).foregroundStyle(.red)
+                    Text(errorText).font(.caption).foregroundStyle(Theme.bad)
                 }
                 if !results.isEmpty { resultList }
             }
@@ -79,7 +79,7 @@ struct FilesView: View {
                                 .buttonStyle(.plain)
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .padding(.vertical, 6).frame(maxWidth: .infinity)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
                         }
                     }
                 }
@@ -94,7 +94,7 @@ struct FilesView: View {
                     ForEach(["1", "5", "10", "25"], id: \.self) { mb in
                         Button(mb) { targetMB = mb }.buttonStyle(.plain).font(.caption)
                             .padding(.horizontal, 7).padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(targetMB == mb ? 0.2 : 0.06)))
+                            .background(Capsule().fill(Theme.tone(targetMB == mb ? 0.2 : 0.06)))
                     }
                     Spacer()
                     Button("Shrink") { shrink() }.buttonStyle(ChipButtonStyle(tint: Tab.files.tint))

@@ -241,6 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusClicked)
         popover.behavior = .transient
+        popover.appearance = NSAppearance(named: .darkAqua)
         popover.animates = true
         let host = NSHostingController(rootView: environment(MenuPanelView(close: { [weak self] in self?.popover.performClose(nil) })))
         host.sizingOptions = [.preferredContentSize]
