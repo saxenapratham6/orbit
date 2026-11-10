@@ -13,7 +13,17 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp -R Extension "$APP/Contents/Resources/extension"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
-codesign --force --options runtime --entitlements Resources/Orbit.entitlements --sign - "$APP"
+# Sign with your Apple Development certificate when there is one. macOS ties permissions
+# (Full Disk Access, Reminders, Keychain items) to the signature, and an ad-hoc signature
+# changes on every build, which silently drops them. A certificate keeps it stable.
+IDENTITY="${ORBIT_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)}"
+if [ -n "$IDENTITY" ]; then
+  echo "Signing as: $IDENTITY"
+else
+  IDENTITY="-"
+  echo "No signing certificate found; using an ad-hoc signature (permissions reset on each build)."
+fi
+codesign --force --options runtime --entitlements Resources/Orbit.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 
 if [ "${1:-}" = "--install" ]; then

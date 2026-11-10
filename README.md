@@ -17,6 +17,9 @@ It's a native Swift app with no dependencies beyond ffmpeg, which is only needed
 ```
 
 This builds, signs with the hardened runtime, copies to /Applications and launches it.
+If your Keychain has an Apple Development certificate, the build signs with it, so macOS permissions
+(Full Disk Access, Reminders, Keychain items) survive rebuilds. Without one it falls back to an ad-hoc
+signature, and those permissions reset on every build. Set `ORBIT_SIGN_IDENTITY` to pick a specific certificate.
 
 ## Files
 
