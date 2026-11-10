@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct RemindersView: View {
     @EnvironmentObject var engine: ReminderEngine
@@ -39,7 +40,8 @@ struct RemindersView: View {
 
             destination
             if let s = engine.status { Text(s).font(.caption).foregroundStyle(Color.dim) }
-            ForEach(engine.problems, id: \.self) { p in
+            if !accessProblems.isEmpty { accessCard }
+            ForEach(engine.problems.filter { !$0.contains("Full Disk Access") }, id: \.self) { p in
                 Label(p, systemImage: "exclamationmark.triangle").font(.caption2).foregroundStyle(.yellow)
             }
 
@@ -93,6 +95,40 @@ struct RemindersView: View {
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
+    }
+
+    /// Sources blocked by macOS until Orbit has Full Disk Access ("Messages", "Notifications").
+    private var accessProblems: [String] {
+        engine.problems.filter { $0.contains("Full Disk Access") }.compactMap { $0.split(separator: ":").first.map(String.init) }.sorted()
+    }
+
+    private var accessCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "lock.shield").foregroundStyle(Tab.reminders.tint)
+                Text("Allow Orbit to read \(accessProblems.joined(separator: " and "))")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+            }
+            Text("macOS keeps these private until you turn on Full Disk Access for Orbit. Open the setting, switch Orbit on (or drag Orbit in from Finder if it isn't listed), then press Sync. Everything else keeps working without it.")
+                .font(.system(size: 11)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Button { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!) } label: {
+                    Label("Open the setting", systemImage: "gearshape")
+                }.buttonStyle(ChipButtonStyle(tint: Tab.reminders.tint))
+                Button { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) } label: {
+                    Label("Show Orbit in Finder", systemImage: "folder")
+                }.buttonStyle(ChipButtonStyle())
+                Button("Don't use these") {
+                    if accessProblems.contains("Messages") { settings.useMessages = false }
+                    if accessProblems.contains("Notifications") { settings.useNotifications = false }
+                    engine.problems.removeAll { $0.contains("Full Disk Access") }
+                }.buttonStyle(ChipButtonStyle())
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tab.reminders.tint.opacity(0.12))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Tab.reminders.tint.opacity(0.3))))
     }
 
     private var sourcesLine: String {
