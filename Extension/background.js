@@ -9,6 +9,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   chrome.runtime.sendNativeMessage("com.orbit.jobs", msg, (r) => {
     const err = chrome.runtime.lastError && chrome.runtime.lastError.message;
+    // Orbit was updated but the browser is still running the old extension: reload from disk.
+    if (r && r.ext && r.ext !== chrome.runtime.getManifest().version) {
+      reply({ error: "Orbit Autofill just updated itself. Refresh this page and click Autofill again." });
+      setTimeout(() => chrome.runtime.reload(), 150);
+      return;
+    }
     reply(r || { error: err && err.includes("not found")
       ? "Orbit isn't installed or hasn't been opened since installing. Open Orbit once, then retry."
       : err || "Orbit didn't reply." });

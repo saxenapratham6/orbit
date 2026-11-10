@@ -42,6 +42,15 @@ enum NativeHost {
         return dest
     }
 
+    /// Version of the extension folder the browser loads from. The extension compares this with the
+    /// version it is actually running and reloads itself if the browser is still on an older copy.
+    static let extensionVersionOnDisk: String? = {
+        let manifest = VaultCore.dir.appendingPathComponent("Orbit Browser Extension/manifest.json")
+        guard let data = try? Data(contentsOf: manifest),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return obj["version"] as? String
+    }()
+
     // MARK: Run
 
     static func run(callerOrigin: String) -> Int32 {
@@ -62,6 +71,7 @@ enum NativeHost {
             var reply: [String: Any]
             do { reply = try handle(msg) } catch { reply = ["error": error.localizedDescription] }
             if let id = msg["rid"] { reply["rid"] = id }
+            if let v = extensionVersionOnDisk { reply["ext"] = v }
             send(reply)
         }
     }

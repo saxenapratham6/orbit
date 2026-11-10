@@ -11,6 +11,11 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Orbit "$APP/Contents/MacOS/Orbit"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp -R Extension "$APP/Contents/Resources/extension"
+# Stamp the extension with a version derived from its contents, so any change to it is a new
+# version and the browser's copy can tell it is out of date and reload itself.
+EXT_SUM=$(cat Extension/content.js Extension/background.js | cksum | cut -d' ' -f1)
+EXT_VERSION="1.$((EXT_SUM / 65536 % 65536)).$((EXT_SUM % 65536))"
+sed -i '' "s/\"version\": \"[^\"]*\"/\"version\": \"$EXT_VERSION\"/" "$APP/Contents/Resources/extension/manifest.json"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 # Sign with your Apple Development certificate when there is one. macOS ties permissions
