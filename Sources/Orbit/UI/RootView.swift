@@ -12,6 +12,7 @@ extension Tab {
         case .files: return "doc.zipper"
         case .vault: return "lock.shield"
         case .reminders: return "checklist"
+        case .jobs: return "briefcase"
         case .settings: return "gearshape"
         }
     }
@@ -20,6 +21,7 @@ extension Tab {
         case .files: return "Files"
         case .vault: return "Vault"
         case .reminders: return "Reminders"
+        case .jobs: return "Jobs"
         case .settings: return "Settings"
         }
     }
@@ -28,6 +30,7 @@ extension Tab {
         case .files: return Color(red: 0.36, green: 0.62, blue: 1.0)
         case .vault: return Color(red: 0.30, green: 0.85, blue: 0.62)
         case .reminders: return Color(red: 1.0, green: 0.62, blue: 0.30)
+        case .jobs: return Color(red: 0.72, green: 0.56, blue: 1.0)
         case .settings: return Color(white: 0.7)
         }
     }
@@ -104,7 +107,7 @@ struct BubbleView: View {
     @State private var closeTask: Task<Void, Never>?
     @State private var spin = false
 
-    private let tabs: [Tab] = [.files, .vault, .reminders, .settings]
+    private let tabs: [Tab] = [.files, .vault, .reminders, .jobs, .settings]
 
     var body: some View {
         HStack(spacing: 8) {
@@ -313,6 +316,7 @@ struct ExpandedView: View {
                 case .files: FilesView()
                 case .vault: VaultView()
                 case .reminders: RemindersView()
+                case .jobs: JobsView()
                 case .settings: SettingsView()
                 }
             }

@@ -5,6 +5,8 @@ import Foundation
 enum CLI {
     static func run(_ args: [String]) -> Int32 {
         guard let cmd = args.first else { return usage() }
+        // Chrome/Brave start the browser bridge by passing the extension's origin as the only argument.
+        if cmd.hasPrefix("chrome-extension://") { return NativeHost.run(callerOrigin: cmd) }
         do {
             switch cmd {
             case "get":

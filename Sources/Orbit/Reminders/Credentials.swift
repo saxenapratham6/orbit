@@ -9,6 +9,8 @@ enum Credentials {
         case anthropicKey = "anthropic-api-key"
         case gmailAppPassword = "gmail-app-password"
         case canvasToken = "canvas-token"
+        /// Random key that encrypts your job profile, saved answers and resume at rest.
+        case jobsDataKey = "jobs-data-key"
     }
 
     private static let service = "com.orbit.integrations"

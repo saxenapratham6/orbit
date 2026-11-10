@@ -1,6 +1,6 @@
 # Orbit
 
-A floating mini-player-style widget for macOS with three tools: files, a key vault, and AI reminders.
+A floating mini-player-style widget for macOS with four tools: files, a key vault, AI reminders, and job-application autofill.
 It's a native Swift app with no dependencies beyond ffmpeg, which is only needed for audio and video.
 
 - It sits as a small **bubble**. Hover it and a tray slides out with Files, Vault, Reminders and Settings; click the bubble to open the full panel.
@@ -79,6 +79,42 @@ v1 upgrade, and backups. `swift test` covers the redactor and the AI module's is
 
 **What no local app can protect against:** malware already running as root, or as you with Accessibility rights,
 *while the vault is unlocked* and you approve a prompt.
+
+## Jobs
+
+A personal take on application autofill tools like Simplify, written from scratch.
+
+**Setup**
+1. Open the **Jobs** tab and add your resume (PDF, Word or text). Orbit sends the text to your AI once to build a structured
+   profile, and keeps the original file to upload on applications.
+2. In Chrome, Brave, Edge or Arc: open the extensions page, turn on Developer mode, and drag the
+   **Orbit Browser Extension** folder onto it (the Jobs tab has buttons for both).
+3. On an application page, click **Orbit autofill** (bottom right), or the Orbit toolbar button on any other site.
+
+**How a field gets its answer**, in order:
+1. **Profile rules:** short factual labels (name, email, phone, links, address, school, degree, GPA, current role).
+2. **Your saved answers:** the same or nearly the same question you've answered before.
+3. **AI:** for what's left, using only your profile, saved answers and the job description. It drafts open-ended answers
+   and is told to *ask* instead of guess for anything factual it doesn't know: work authorization, sponsorship,
+   demographics, salary, dates.
+4. **You:** unanswered questions appear in the in-page panel. Answer once and Orbit fills the field and remembers it.
+
+Filled fields are outlined green, AI drafts yellow, and fields that need you orange. Orbit also remembers answers you type
+yourself when you submit (not passwords, SSNs, card numbers or long free-text). It **never clicks Submit**, never fills
+password fields, and leaves consent checkboxes for you. Submitted applications are logged in the Jobs tab.
+
+**Privacy and safety**
+- Profile, saved answers, applications and the resume file are AES-256-GCM encrypted on this Mac. The key is in your login
+  Keychain, separate from the vault; nothing in the jobs feature can open the vault, and the bridge has no message that reaches it.
+- The browser talks to Orbit through Chrome native messaging. Only the Orbit extension's ID may start the bridge.
+- Nothing is filled until you click, and only visible fields are filled.
+- Your resume and profile are sent to the AI you chose (Claude or local Ollama) to build the profile and draft answers.
+  Use Ollama if you want that to stay on your Mac.
+
+**Limits:** native inputs, selects, radios, checkboxes and file uploads are handled well. Heavily custom dropdowns
+(Workday's especially) are best-effort: Orbit types the value and picks a matching option if one appears.
+
+**Tests:** `./test-bridge.sh` (22 checks over the real bridge protocol) and `swift test` (label rules, option matching, saved answers).
 
 ## Reminders
 

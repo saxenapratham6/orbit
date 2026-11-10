@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import Carbon
 
-enum Tab: String, CaseIterable { case files, vault, reminders, settings }
+enum Tab: String, CaseIterable { case files, vault, reminders, jobs, settings }
 
 enum WidgetMode: String { case bubble, pill, expanded }
 
@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = PanelState()
     let vault = VaultModel()
     let engine = ReminderEngine()
+    let jobs = JobsModel()
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var hotKeys: [EventHotKeyRef?] = []
@@ -135,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .environmentObject(state)
             .environmentObject(vault)
             .environmentObject(engine)
+            .environmentObject(jobs)
             .environmentObject(Settings.shared)
     }
 

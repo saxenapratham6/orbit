@@ -11,10 +11,11 @@ struct MenuPanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                 tile("Files", "doc.zipper", Tab.files.tint) { go(.files) }
                 tile(vault.state == .unlocked ? "Unlocked" : "Vault", vault.state == .unlocked ? "lock.open" : "lock.shield", Tab.vault.tint) { go(.vault) }
                 tile("Reminders", "checklist", Tab.reminders.tint) { go(.reminders) }
+                tile("Jobs", "briefcase", Tab.jobs.tint) { go(.jobs) }
                 tile("Settings", "gearshape", Color(white: 0.75)) { go(.settings) }
             }
             HStack(spacing: 8) {

@@ -1,0 +1,204 @@
+import Foundation
+import OrbitAI
+
+/// Chrome/Brave launch this same binary as a "native messaging host" when the Orbit extension
+/// connects (argv[1] is the extension's origin). It speaks length-prefixed JSON on stdin/stdout
+/// and is the only way a web page's form ever touches your job profile. Only the Orbit
+/// extension's ID is allowed to start it (see the host manifest), and it can only read the
+/// jobs store: there is no message that reaches the vault.
+enum NativeHost {
+    static let hostName = "com.orbit.jobs"
+    static let extensionID = "ifkbmioehjhfbjbkcipnfjijkagcfade"
+    static var origin: String { "chrome-extension://\(extensionID)/" }
+
+    // MARK: Install
+
+    /// Tells each Chromium browser where the host lives. Rewritten on every launch so it follows the app.
+    static func installManifests() {
+        guard let exe = Bundle.main.executablePath else { return }
+        let manifest: [String: Any] = [
+            "name": hostName, "description": "Orbit job application autofill",
+            "path": exe, "type": "stdio", "allowed_origins": [origin],
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]) else { return }
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        for browser in ["Google/Chrome", "BraveSoftware/Brave-Browser", "Microsoft Edge", "Arc/User Data", "Chromium"] {
+            let root = support.appendingPathComponent(browser)
+            guard FileManager.default.fileExists(atPath: root.path) else { continue }
+            let dir = root.appendingPathComponent("NativeMessagingHosts")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? data.write(to: dir.appendingPathComponent("\(hostName).json"), options: .atomic)
+        }
+    }
+
+    /// Copies the bundled extension somewhere you can drag into chrome://extensions.
+    @discardableResult
+    static func installExtensionFolder() -> URL? {
+        guard let src = Bundle.main.resourceURL?.appendingPathComponent("extension"),
+              FileManager.default.fileExists(atPath: src.path) else { return nil }
+        let dest = VaultCore.dir.appendingPathComponent("Orbit Browser Extension", isDirectory: true)
+        try? FileManager.default.removeItem(at: dest)
+        do { try FileManager.default.copyItem(at: src, to: dest) } catch { return nil }
+        return dest
+    }
+
+    // MARK: Run
+
+    static func run(callerOrigin: String) -> Int32 {
+        guard callerOrigin == origin else { return 1 }
+        let input = FileHandle.standardInput
+        while true {
+            let header = input.readData(ofLength: 4)
+            guard header.count == 4 else { return 0 }
+            let length = header.withUnsafeBytes { Int($0.loadUnaligned(as: UInt32.self)) }
+            guard length > 0, length < 8_000_000 else { return 1 }
+            var body = Data()
+            while body.count < length {
+                let chunk = input.readData(ofLength: length - body.count)
+                if chunk.isEmpty { return 0 }
+                body.append(chunk)
+            }
+            let msg = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            var reply: [String: Any]
+            do { reply = try handle(msg) } catch { reply = ["error": error.localizedDescription] }
+            if let id = msg["rid"] { reply["rid"] = id }
+            send(reply)
+        }
+    }
+
+    private static func send(_ obj: [String: Any]) {
+        var data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
+        // Chrome drops host messages over 1 MB.
+        if data.count > 1_000_000 { data = Data(#"{"error":"Reply too large (is your resume file over ~700 KB?)."}"#.utf8) }
+        var len = UInt32(data.count)
+        FileHandle.standardOutput.write(Data(bytes: &len, count: 4))
+        FileHandle.standardOutput.write(data)
+    }
+
+    // MARK: Messages
+
+    static func handle(_ msg: [String: Any]) throws -> [String: Any] {
+        switch msg["type"] as? String {
+        case "status":
+            let d = try JobsStore.load()
+            return ["ok": true, "hasProfile": d.hasProfile, "name": d.profile.firstName,
+                    "hasResume": !d.resumeName.isEmpty, "answers": d.answers.count]
+        case "fill":
+            return ["answers": try fill(msg)]
+        case "save":
+            let items = (msg["items"] as? [[String: Any]] ?? []).compactMap { i -> (question: String, answer: String)? in
+                guard let q = i["question"] as? String, let a = i["answer"] as? String,
+                      FormMatcher.worthSaving(label: q, answer: a, type: i["type"] as? String ?? "text") else { return nil }
+                return (String(q.prefix(400)), String(a.prefix(6000)))
+            }
+            // Profile basics already live in the profile; don't duplicate them as "answers".
+            let d = try JobsStore.load()
+            let fresh = items.filter { FormMatcher.profileValue(label: $0.question, profile: d.profile) == nil }
+            try JobsStore.mutate { JobsStore.remember(fresh, in: &$0) }
+            return ["ok": true, "saved": fresh.count]
+        case "applied":
+            let job = msg["job"] as? [String: Any] ?? [:]
+            let url = job["url"] as? String ?? ""
+            try JobsStore.mutate { d in
+                guard !url.isEmpty, !d.applications.contains(where: { $0.url == url }) else { return }
+                d.applications.insert(JobApplication(company: String((job["company"] as? String ?? "").prefix(120)),
+                                                     title: String((job["title"] as? String ?? "").prefix(200)), url: url), at: 0)
+            }
+            return ["ok": true]
+        case "resume":
+            let d = try JobsStore.load()
+            guard let bytes = JobsStore.resumeFile(), !d.resumeName.isEmpty else { throw JobsError("No resume file saved in Orbit yet.") }
+            return ["name": d.resumeName, "base64": bytes.base64EncodedString()]
+        #if DEBUG
+        case "_seed":   // tests only: load a profile without going through the UI
+            let profile = try JSONDecoder().decode(ResumeProfile.self, from: JSONSerialization.data(withJSONObject: msg["profile"] ?? [:]))
+            try JobsStore.mutate { $0.profile = profile; $0.resumeName = "resume.pdf" }
+            try JobsStore.saveResumeFile(Data("%PDF-test".utf8))
+            return ["ok": true]
+        #endif
+        default:
+            throw JobsError("Unknown request.")
+        }
+    }
+
+    private static func fill(_ msg: [String: Any]) throws -> [[String: Any]] {
+        let data = try JobsStore.load()
+        guard data.hasProfile else { throw JobsError("Import your resume in Orbit's Jobs tab first.") }
+        let job = msg["job"] as? [String: Any] ?? [:]
+        let fields = (msg["fields"] as? [[String: Any]] ?? []).prefix(200).compactMap { f -> FieldQuery? in
+            guard let id = f["id"] as? String else { return nil }
+            return FieldQuery(id: id, label: String((f["label"] as? String ?? "").prefix(500)), type: f["type"] as? String ?? "text",
+                              options: (f["options"] as? [String] ?? []).prefix(300).map { String($0.prefix(200)) },
+                              required: f["required"] as? Bool ?? false, maxLength: f["maxLength"] as? Int)
+        }
+        let saved = data.answers.map { (question: $0.question, answer: $0.answer) }
+        var out: [[String: Any]] = []
+        var forAI: [FieldQuery] = []
+
+        func resolved(_ f: FieldQuery, _ value: String, _ source: String) -> Bool {
+            if f.options.isEmpty || f.type == "checkbox" {
+                out.append(["id": f.id, "action": "fill", "value": value, "source": source])
+                return true
+            }
+            guard let opt = FormMatcher.bestOption(value, options: f.options) else { return false }
+            out.append(["id": f.id, "action": "fill", "value": opt, "source": source])
+            return true
+        }
+
+        for f in fields {
+            let n = FormMatcher.normalize(f.label)
+            if f.type == "file" {
+                let wantsResume = n.isEmpty || n.range(of: "resume|cv|curriculum", options: .regularExpression) != nil
+                out.append(["id": f.id, "action": wantsResume && !data.resumeName.isEmpty ? "file" : "skip"])
+                continue
+            }
+            if n.isEmpty { out.append(["id": f.id, "action": "skip"]); continue }
+            if let v = FormMatcher.profileValue(label: f.label, profile: data.profile), resolved(f, v, "profile") { continue }
+            if let v = FormMatcher.savedAnswer(label: f.label, saved: saved), resolved(f, v, "saved") { continue }
+            // A lone checkbox ("I agree to…") is yours to tick.
+            if f.type == "checkbox" && f.options.isEmpty { out.append(["id": f.id, "action": "skip"]); continue }
+            forAI.append(f)
+        }
+
+        if !forAI.isEmpty {
+            var answers: [FieldAnswer] = []
+            var aiError: String?
+            if let config = aiConfig() {
+                let profileJSON = String(decoding: (try? JSONEncoder().encode(data.profile)) ?? Data(), as: UTF8.self)
+                let ctx = JobContext(url: job["url"] as? String ?? "", title: job["title"] as? String ?? "",
+                                     company: job["company"] as? String ?? "", text: job["text"] as? String ?? "")
+                let done = DispatchSemaphore(value: 0)
+                let pending = forAI
+                Task.detached {
+                    do { answers = try await JobsAI.answer(fields: pending, profileJSON: profileJSON, saved: saved, job: ctx, config: config) }
+                    catch { aiError = error.localizedDescription }
+                    done.signal()
+                }
+                done.wait()
+            } else {
+                aiError = "No AI set up in Orbit Settings, so Orbit will ask you instead."
+            }
+            let byId = Dictionary(answers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for f in forAI {
+                if let a = byId[f.id], a.action != "ask" {
+                    out.append(["id": f.id, "action": a.action, "value": a.value, "draft": a.draft, "source": "ai"])
+                } else {
+                    var ask: [String: Any] = ["id": f.id, "action": "ask", "ask": byId[f.id]?.ask.isEmpty == false ? byId[f.id]!.ask : f.label]
+                    if let aiError { ask["note"] = aiError }
+                    out.append(ask)
+                }
+            }
+        }
+        return out
+    }
+
+    private static func aiConfig() -> AIConfig? {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ORBIT_JOBS_DIR"] != nil { return nil }
+        #endif
+        let s = Settings.shared
+        if s.provider == "ollama" { return AIConfig(provider: .ollama(model: s.ollamaModel)) }
+        guard let key = Credentials.get(.anthropicKey), !key.isEmpty else { return nil }
+        return AIConfig(provider: .claude(apiKey: key, model: s.claudeModel))
+    }
+}

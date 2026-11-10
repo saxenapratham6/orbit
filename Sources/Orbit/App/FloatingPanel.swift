@@ -66,7 +66,7 @@ enum Layout {
     static let bubble: CGFloat = 54
     static let bubblePadding: CGFloat = 10
     /// Wide enough for the hover tray; the empty part is transparent and lets clicks through.
-    static let bubbleWindow = CGSize(width: 300, height: 74)
+    static let bubbleWindow = CGSize(width: 350, height: 74)
     static let pill = CGSize(width: 360, height: 84)
     static let expanded = CGSize(width: 410, height: 560)
     static let minExpanded = CGSize(width: 360, height: 200)

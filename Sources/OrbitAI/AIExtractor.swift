@@ -50,6 +50,8 @@ private struct ExtractionResult: Codable { var reminders: [ProposedReminder] }
 
 public struct AIError: LocalizedError {
     public let message: String
+    var declined = false
+    init(message: String, declined: Bool = false) { self.message = message; self.declined = declined }
     public var errorDescription: String? { message }
 }
 
@@ -156,9 +158,10 @@ public enum AIExtractor {
         ]
         let user = String(decoding: try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted]), as: UTF8.self)
         let json: String
-        switch config.provider {
-        case .claude(let key, let model): json = try await claude(user: user, apiKey: key, model: model)
-        case .ollama(let model): json = try await ollama(user: user, model: model)
+        do {
+            json = try await AIClient.complete(system: systemPrompt, user: user, schema: schema, config: config)
+        } catch let e as AIError where e.declined {
+            return []   // a declined batch would just be declined again; skip it
         }
         do {
             // Output is scrubbed too, in case a model echoes something it shouldn't.
@@ -173,16 +176,43 @@ public enum AIExtractor {
         }
     }
 
-    private static func claude(user: String, apiKey: String, model: String) async throws -> String {
+    /// Parses "YYYY-MM-DDTHH:MM" in local time.
+    public static func parseDue(_ s: String) -> Date? {
+        guard !s.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        for fmt in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"] {
+            f.dateFormat = fmt
+            if let d = f.date(from: s) { return d }
+        }
+        return ISO8601DateFormatter().date(from: s)
+    }
+}
+
+/// One structured-output call to Claude or Ollama. Shared by reminders and job applications.
+enum AIClient {
+    static func complete(system: String, user: String, schema: [String: Any], config: AIConfig,
+                         effort: String = "low", maxTokens: Int = 16000) async throws -> String {
+        switch config.provider {
+        case .claude(let key, let model):
+            return try await claude(system: system, user: user, schema: schema, apiKey: key, model: model, effort: effort, maxTokens: maxTokens)
+        case .ollama(let model):
+            return try await ollama(system: system, user: user, schema: schema, model: model)
+        }
+    }
+
+    private static func claude(system: String, user: String, schema: [String: Any], apiKey: String, model: String,
+                               effort: String, maxTokens: Int) async throws -> String {
         guard !apiKey.isEmpty else {
             throw AIError(message: "Add your Anthropic API key in Settings (or switch to local Ollama).")
         }
         let body: [String: Any] = [
             "model": model,
-            "max_tokens": 16000,
+            "max_tokens": maxTokens,
             "fallbacks": "default",
-            "system": systemPrompt,
-            "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": schema]],
+            "system": system,
+            "output_config": ["effort": effort, "format": ["type": "json_schema", "schema": schema]],
             "messages": [["role": "user", "content": user]],
         ]
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
@@ -200,7 +230,7 @@ public enum AIExtractor {
             let msg = ((obj["error"] as? [String: Any])?["message"] as? String) ?? "HTTP \(status)"
             throw AIError(message: "Claude: \(msg)")
         }
-        if obj["stop_reason"] as? String == "refusal" { return #"{"reminders":[]}"# }
+        if obj["stop_reason"] as? String == "refusal" { throw AIError(message: "Claude declined this request.", declined: true) }
         let blocks = obj["content"] as? [[String: Any]] ?? []
         guard let text = blocks.last(where: { $0["type"] as? String == "text" })?["text"] as? String else {
             throw AIError(message: "Claude returned no text.")
@@ -208,10 +238,10 @@ public enum AIExtractor {
         return text
     }
 
-    private static func ollama(user: String, model: String) async throws -> String {
+    private static func ollama(system: String, user: String, schema: [String: Any], model: String) async throws -> String {
         let body: [String: Any] = [
             "model": model, "stream": false, "format": schema,
-            "messages": [["role": "system", "content": systemPrompt], ["role": "user", "content": user]],
+            "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
         ]
         var req = URLRequest(url: URL(string: "http://127.0.0.1:11434/api/chat")!)
         req.httpMethod = "POST"
@@ -232,17 +262,4 @@ public enum AIExtractor {
 
     /// Ephemeral session: no cookies, no cache, no credential storage on disk.
     private static let session = URLSession(configuration: .ephemeral)
-
-    /// Parses "YYYY-MM-DDTHH:MM" in local time.
-    public static func parseDue(_ s: String) -> Date? {
-        guard !s.isEmpty else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        for fmt in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"] {
-            f.dateFormat = fmt
-            if let d = f.date(from: s) { return d }
-        }
-        return ISO8601DateFormatter().date(from: s)
-    }
 }

@@ -10,6 +10,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Orbit "$APP/Contents/MacOS/Orbit"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp -R Extension "$APP/Contents/Resources/extension"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 codesign --force --options runtime --entitlements Resources/Orbit.entitlements --sign - "$APP"

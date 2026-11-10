@@ -1,0 +1,128 @@
+import AppKit
+import PDFKit
+import OrbitAI
+
+@MainActor
+final class JobsModel: ObservableObject {
+    @Published private(set) var data = JobsData()
+    @Published var busy: String?
+    @Published var error: String?
+    @Published var toast: String?
+    private(set) var extensionFolder: URL?
+    private var lastModified: Date?
+    private var timer: Timer?
+
+    init() {
+        NativeHost.installManifests()
+        extensionFolder = NativeHost.installExtensionFolder()
+        reload()
+        // The browser bridge is another process; pick up what it saved (answers, applications).
+        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let m = try? FileManager.default.attributesOfItem(atPath: JobsStore.fileURL.path)[.modificationDate] as? Date
+                if m != self.lastModified { self.reload() }
+            }
+        }
+    }
+
+    func reload() {
+        do {
+            data = try JobsStore.load()
+            lastModified = try? FileManager.default.attributesOfItem(atPath: JobsStore.fileURL.path)[.modificationDate] as? Date
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func update(_ change: @escaping (inout JobsData) -> Void) {
+        do { data = try JobsStore.mutate(change); error = nil } catch { self.error = error.localizedDescription }
+        lastModified = try? FileManager.default.attributesOfItem(atPath: JobsStore.fileURL.path)[.modificationDate] as? Date
+    }
+
+    // MARK: Resume
+
+    func pickResume() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf, .plainText, .rtf, .init(filenameExtension: "docx")!, .init(filenameExtension: "doc")!]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await importResume(url) }
+    }
+
+    func importResume(_ url: URL) async {
+        error = nil
+        guard let bytes = try? Data(contentsOf: url) else { error = "Couldn't read that file."; return }
+        let text = Self.text(of: url)
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).count > 80 else {
+            error = "Couldn't find text in that file. If it's a scanned PDF, export a text-based one."
+            return
+        }
+        let settings = Settings.shared
+        let config: AIConfig
+        if settings.provider == "ollama" {
+            config = AIConfig(provider: .ollama(model: settings.ollamaModel))
+        } else if let key = Credentials.get(.anthropicKey), !key.isEmpty {
+            config = AIConfig(provider: .claude(apiKey: key, model: settings.claudeModel))
+        } else {
+            error = "Add your Anthropic API key in Settings first (or switch to Ollama). Orbit uses it to read your resume."
+            return
+        }
+        busy = "Reading your resume…"
+        defer { busy = nil }
+        do {
+            let profile = try await JobsAI.parseResume(text: text, config: config)
+            try JobsStore.saveResumeFile(bytes)
+            let name = url.lastPathComponent
+            update { $0.profile = profile; $0.resumeName = name; $0.resumeText = text }
+            toast = "Profile built from \(name)"
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private static func text(of url: URL) -> String {
+        if url.pathExtension.lowercased() == "pdf" { return PDFDocument(url: url)?.string ?? "" }
+        if let s = try? NSAttributedString(url: url, options: [:], documentAttributes: nil).string { return s }
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+
+    // MARK: Answers / applications
+
+    func saveAnswer(question: String, answer: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines), a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !a.isEmpty else { return }
+        update { JobsStore.remember([(q, a)], in: &$0) }
+    }
+
+    func deleteAnswer(_ a: SavedAnswer) { update { $0.answers.removeAll { $0.id == a.id } } }
+    func setStatus(_ app: JobApplication, _ status: String) {
+        update { d in if let i = d.applications.firstIndex(where: { $0.id == app.id }) { d.applications[i].status = status } }
+    }
+    func deleteApplication(_ app: JobApplication) { update { $0.applications.removeAll { $0.id == app.id } } }
+
+    func eraseAll() {
+        JobsStore.eraseAll()
+        data = JobsData()
+        toast = "Job profile erased"
+    }
+
+    // MARK: Browser
+
+    static let browsers: [(name: String, bundle: String)] = [("Chrome", "com.google.Chrome"), ("Brave", "com.brave.Browser"),
+                                                              ("Edge", "com.microsoft.edgemac"), ("Arc", "company.thebrowser.Browser")]
+
+    var installedBrowsers: [(name: String, bundle: String)] {
+        Self.browsers.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundle) != nil }
+    }
+
+    func revealExtension() {
+        if extensionFolder == nil { extensionFolder = NativeHost.installExtensionFolder() }
+        if let f = extensionFolder { NSWorkspace.shared.activateFileViewerSelecting([f]) }
+    }
+
+    func openExtensionsPage(bundle: String) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return }
+        // chrome:// URLs can't go through NSWorkspace.open(url); hand it to the browser as an argument.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-a", app.path, "chrome://extensions"]
+        try? p.run()
+    }
+}
