@@ -19,11 +19,7 @@ struct JobsView: View {
                 if !jobs.data.hasProfile {
                     onboarding
                 } else {
-                    Picker("", selection: $section) {
-                        Text("Profile").tag("profile")
-                        Text("Answers (\(jobs.data.answers.count))").tag("answers")
-                        Text("Applied (\(jobs.data.applications.count))").tag("applied")
-                    }.pickerStyle(.segmented).labelsHidden()
+                    segments
                     switch section {
                     case "answers": answers
                     case "applied": applications
@@ -67,46 +63,157 @@ struct JobsView: View {
 
     // MARK: Profile
 
+    private var segments: some View {
+        HStack(spacing: 4) {
+            segment("profile", "Profile", "person.crop.circle", 0)
+            segment("answers", "Answers", "text.bubble", jobs.data.answers.count)
+            segment("applied", "Applied", "paperplane", jobs.data.applications.count)
+        }
+        .padding(4)
+        .background(Capsule().fill(Color.white.opacity(0.07)))
+    }
+
+    private func segment(_ id: String, _ title: String, _ icon: String, _ count: Int) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.15)) { section = id } } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .semibold, design: .rounded))
+                if count > 0 {
+                    Text("\(count)").font(.system(size: 10, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(Color.white.opacity(section == id ? 0.25 : 0.12)))
+                }
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 7)
+            .background(Capsule().fill(section == id ? Tab.jobs.tint.opacity(0.32) : Color.clear))
+            .foregroundStyle(section == id ? Color.white : Color.dim)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var initials: String {
+        let p = jobs.data.profile
+        return String((p.firstName.prefix(1) + p.lastName.prefix(1))).uppercased()
+    }
+
     private var profile: some View {
         let p = jobs.data.profile
+        let role = p.experience.first
         return VStack(alignment: .leading, spacing: 12) {
-            Card {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(p.firstName) \(p.lastName)").font(.system(size: 14, weight: .bold))
-                            Text([p.email, p.phone].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(Color.dim).lineLimit(1)
+            // Identity
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Text(initials)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .frame(width: 48, height: 48)
+                        .background(Circle().fill(LinearGradient(colors: [Tab.jobs.tint, Tab.files.tint],
+                                                                 startPoint: .topLeading, endPoint: .bottomTrailing)))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(p.firstName) \(p.lastName)").font(.system(size: 16, weight: .bold, design: .rounded))
+                        if let role, !role.title.isEmpty {
+                            Text([role.title, role.company].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.system(size: 11, weight: .medium)).foregroundStyle(Tab.jobs.tint).lineLimit(1)
                         }
-                        Spacer()
-                        Button(editBasics ? "Done" : "Edit") { editBasics.toggle() }.font(.caption)
                     }
-                    Text("\(p.education.count) education · \(p.experience.count) roles · \(p.projects.count) projects · \(p.skills.count) skills")
-                        .font(.caption2).foregroundStyle(Color.dim)
-                    HStack {
-                        Image(systemName: "doc.fill").foregroundStyle(Tab.jobs.tint)
-                        Text(jobs.data.resumeName).font(.caption).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button("Replace resume") { jobs.pickResume() }.font(.caption).disabled(jobs.busy != nil)
+                    Spacer()
+                    Button { withAnimation(.easeOut(duration: 0.15)) { editBasics.toggle() } } label: {
+                        Image(systemName: editBasics ? "checkmark" : "pencil").font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(editBasics ? Tab.jobs.tint.opacity(0.4) : Color.white.opacity(0.1)))
                     }
-                    if editBasics { basics }
+                    .buttonStyle(.plain).help(editBasics ? "Done" : "Edit contact details")
                 }
+                if editBasics {
+                    basics
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        contact("envelope", p.email)
+                        contact("phone", p.phone)
+                        contact("mappin.and.ellipse", [p.city, p.state].filter { !$0.isEmpty }.joined(separator: ", "))
+                        contact("link", p.linkedin.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "www.", with: ""))
+                    }
+                }
+                HStack(spacing: 8) {
+                    stat(p.education.count, "Education", "graduationcap")
+                    stat(p.experience.count, "Roles", "briefcase")
+                    stat(p.projects.count, "Projects", "hammer")
+                    stat(p.skills.count, "Skills", "sparkles")
+                }
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text.fill").font(.system(size: 15)).foregroundStyle(Tab.jobs.tint)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(jobs.data.resumeName).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                        Text("Attached to applications automatically").font(.system(size: 10)).foregroundStyle(Color.dim)
+                    }
+                    Spacer()
+                    Button("Replace") { jobs.pickResume() }.buttonStyle(ChipButtonStyle()).disabled(jobs.busy != nil)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
             }
-            Card {
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(LinearGradient(colors: [Tab.jobs.tint.opacity(0.16), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tab.jobs.tint.opacity(0.22)))
+            )
+
+            // Browser setup
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Browser autofill", systemImage: "globe").font(.system(size: 12, weight: .semibold, design: .rounded))
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Browser autofill").font(.caption.weight(.semibold)).foregroundStyle(Color.dim)
-                    Text("1. Open your browser's extensions page and turn on Developer mode.\n2. Drag the “Orbit Browser Extension” folder onto that page.\n3. On a job application, click “Orbit autofill” (bottom right) or the Orbit toolbar button.")
-                        .font(.caption).fixedSize(horizontal: false, vertical: true)
-                    HStack {
-                        Button("Show extension folder") { jobs.revealExtension() }
-                        ForEach(jobs.installedBrowsers, id: \.bundle) { b in
-                            Button("\(b.name) extensions") { jobs.openExtensionsPage(bundle: b.bundle) }
-                        }
-                    }.font(.caption)
-                    Text("Orbit fills and highlights; it never clicks Submit. Works in Chrome, Brave, Edge and Arc.")
-                        .font(.caption2).foregroundStyle(Color.dim)
+                    step(1, "Open your browser's extensions page and turn on **Developer mode**.")
+                    step(2, "Drag the **Orbit Browser Extension** folder onto that page.")
+                    step(3, "On an application, click **Orbit autofill** at the bottom right.")
                 }
+                HStack(spacing: 6) {
+                    Button { jobs.revealExtension() } label: { Label("Show folder", systemImage: "folder") }
+                        .buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint))
+                    ForEach(jobs.installedBrowsers, id: \.bundle) { b in
+                        Button { jobs.openExtensionsPage(bundle: b.bundle) } label: { Label(b.name, systemImage: "arrow.up.right") }
+                            .buttonStyle(ChipButtonStyle())
+                    }
+                }
+                Label("Orbit fills and highlights. It never clicks Submit.", systemImage: "checkmark.shield")
+                    .font(.system(size: 10)).foregroundStyle(Color.dim)
             }
-            Button("Erase job data…", role: .destructive) { confirmErase = true }.font(.caption)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07)))
+
+            HStack {
+                Spacer()
+                Button { confirmErase = true } label: { Label("Erase job data", systemImage: "trash") }
+                    .buttonStyle(.plain).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.red.opacity(0.75))
+            }
+        }
+    }
+
+    @ViewBuilder private func contact(_ icon: String, _ text: String) -> some View {
+        if !text.isEmpty {
+            HStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 10)).frame(width: 14).foregroundStyle(Color.dim)
+                Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.85)).lineLimit(1).truncationMode(.middle)
+            }
+        }
+    }
+
+    private func stat(_ n: Int, _ label: String, _ icon: String) -> some View {
+        VStack(spacing: 2) {
+            Text("\(n)").font(.system(size: 17, weight: .bold, design: .rounded))
+            Label(label, systemImage: icon).labelStyle(.titleOnly).font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.dim)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+    }
+
+    private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(n)").font(.system(size: 10, weight: .bold, design: .rounded))
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(Tab.jobs.tint.opacity(0.3)))
+            Text(text).font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -148,7 +255,7 @@ struct JobsView: View {
                     HStack {
                         TextField("Your answer", text: $newA).textFieldStyle(.roundedBorder)
                         Button("Add") { jobs.saveAnswer(question: newQ, answer: newA); newQ = ""; newA = "" }
-                            .disabled(newQ.isEmpty || newA.isEmpty)
+                            .buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint)).disabled(newQ.isEmpty || newA.isEmpty)
                     }
                 }.font(.caption)
             }
@@ -209,5 +316,20 @@ struct JobsView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.09)))
             }
         }
+    }
+}
+
+/// Small capsule button that matches the dark panel (system bordered buttons look grey and heavy here).
+struct ChipButtonStyle: ButtonStyle {
+    var tint: Color = .white
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 11).padding(.vertical, 6)
+            .background(Capsule().fill(tint.opacity(tint == .white ? (configuration.isPressed ? 0.2 : 0.11) : (configuration.isPressed ? 0.45 : 0.3))))
+            .foregroundStyle(Color.white)
+            .opacity(enabled ? 1 : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
 }
