@@ -114,8 +114,9 @@ password fields, and leaves consent checkboxes for you. Submitted applications a
 - Your resume and profile are sent to the AI you chose (Claude or local Ollama) to build the profile and draft answers.
   Use Ollama if you want that to stay on your Mac.
 
-**Limits:** native inputs, selects, radios, checkboxes and file uploads are handled well. Heavily custom dropdowns
-(Workday's especially) are best-effort: Orbit types the value and picks a matching option if one appears.
+**Limits:** native inputs, selects, radios, checkboxes, file uploads and react-select style custom dropdowns
+(Greenhouse and many others, including multi-select and search-as-you-type) are handled. Orbit opens each custom
+dropdown briefly to read its options. Other custom widgets (Workday's button-style dropdowns) aren't handled yet.
 
 **Tests:** `./test-bridge.sh` (22 checks over the real bridge protocol) and `swift test` (label rules, option matching, saved answers).
 

@@ -87,7 +87,11 @@
       const id = "f" + fields.size;
       const f = { els: [el], type, label: labelFor(el), options: [], required: el.required || el.getAttribute("aria-required") === "true" };
       if (type === "select") f.options = [...el.options].map((o) => clean(o.textContent)).filter((t) => t && !/^(select|choose|please select|--)/i.test(t));
-      if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete")) f.combo = true;
+      // Custom dropdowns (react-select and friends): a tiny text input inside a styled "control".
+      if (type !== "select" && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.closest('[class*="select__control"]'))) {
+        f.combo = true;
+        f.control = el.closest('[class*="select__control"], [class*="-control"]') || el.parentElement;
+      }
       if (el.maxLength > 0) f.maxLength = el.maxLength;
       fields.set(id, f);
     }
@@ -107,19 +111,87 @@
   // ---------- Writing values (in a way React/Vue/Angular forms notice) ----------
 
   const fire = (el, names) => names.forEach((n) => el.dispatchEvent(new Event(n, { bubbles: true })));
-  function setNative(el, value) {
+  function setNative(el, value, keepFocus) {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
     el.focus();
     setter.call(el, value);
     fire(el, ["input", "change"]);
+    if (!keepFocus) el.blur();
+  }
+
+  // ---------- Custom dropdowns ----------
+
+  const key = (el, k, code) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true }));
+  const press = (el) => ["mousedown", "mouseup", "click"].forEach((t) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, button: 0 })));
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+
+  function menuOptions(el) {
+    const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    const scope = (id && document.getElementById(id)) || document;
+    return [...scope.querySelectorAll('[role=option], [class*="select__option"]')].filter(shown);
+  }
+
+  async function openMenu(f) {
+    const el = f.els[0];
+    el.focus();
+    let opts = menuOptions(el);
+    if (!opts.length) { (f.control || el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); await sleep(140); opts = menuOptions(el); }
+    if (!opts.length) { key(el, "ArrowDown", 40); await sleep(160); opts = menuOptions(el); }
+    return opts;
+  }
+
+  async function closeMenu(f) {
+    const el = f.els[0];
+    if (menuOptions(el).length) key(el, "Escape", 27);
     el.blur();
+    await sleep(40);
+  }
+
+  // Open each custom dropdown once to learn its options, so answers can be matched to real choices.
+  async function probeCombos() {
+    for (const f of fields.values()) {
+      if (!f.combo) continue;
+      const opts = await openMenu(f);
+      f.options = [...new Set(opts.map((o) => clean(o.textContent)).filter(Boolean))].slice(0, 300);
+      f.multi = /all that apply|select all|one or more/i.test(f.label) || !!(f.control && f.control.querySelector('[class*="multi"]'));
+      await closeMenu(f);
+    }
+  }
+
+  function comboValue(f) {
+    const c = f.control || f.els[0].parentElement;
+    const many = [...c.querySelectorAll('[class*="multi-value__label"], [class*="multiValue"] [class*="abel"]')].map((n) => clean(n.textContent));
+    if (many.length) return many.join(" | ");
+    const one = c.querySelector('[class*="single-value"], [class*="singleValue"]');
+    return one ? clean(one.textContent) : "";
+  }
+
+  async function setCombo(f, value) {
+    const el = f.els[0];
+    const wanted = f.multi ? value.split("|").map(clean).filter(Boolean) : [clean(value)];
+    let picked = 0;
+    for (const w of wanted) {
+      let opts = await openMenu(f);
+      let pick = opts.find((o) => same(o.textContent, w));
+      if (!pick) { // search-as-you-type dropdowns (schools, locations) only list options after typing
+        setNative(el, w, true);
+        await sleep(600);
+        opts = menuOptions(el);
+        pick = opts.find((o) => same(o.textContent, w)) || opts.find((o) => clean(o.textContent).toLowerCase().includes(w.toLowerCase()));
+      }
+      if (pick) { press(pick); picked++; await sleep(120); } else { setNative(el, "", true); await closeMenu(f); }
+    }
+    await closeMenu(f);
+    // Only claim success if the dropdown now really shows a selection.
+    return picked > 0 && comboValue(f) !== "";
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
 
   async function setValue(f, value) {
     const el = f.els[0];
+    if (f.combo) return setCombo(f, value);
     if (f.type === "select") {
       const opt = [...el.options].find((o) => same(o.textContent, value));
       if (!opt) return false;
@@ -146,13 +218,6 @@
     if (f.type === "date" && /^\d{4}-\d{2}$/.test(value)) value += "-01";
     if (f.type === "month" && /^\d{4}-\d{2}-\d{2}$/.test(value)) value = value.slice(0, 7);
     setNative(el, value);
-    if (f.combo) { // custom dropdown: type, then pick the matching option if one appears
-      el.focus();
-      await sleep(450);
-      const opts = [...document.querySelectorAll("[role=option]")].filter(visible);
-      const pick = opts.find((o) => same(o.textContent, value)) || opts.find((o) => clean(o.textContent).toLowerCase().includes(value.toLowerCase()));
-      if (pick) { pick.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); pick.click(); }
-    }
     return true;
   }
 
@@ -171,6 +236,7 @@
 
   function currentValue(f) {
     const el = f.els[0];
+    if (f.combo) return comboValue(f);
     if (f.type === "select") return el.selectedIndex >= 0 ? clean(el.options[el.selectedIndex].textContent) : "";
     if (f.type === "radio") { const i = f.els.findIndex((e) => e.checked); return i < 0 ? "" : f.options[i]; }
     if (f.type === "checkbox") return f.options.length ? f.options.filter((_, i) => f.els[i].checked).join(" | ") : (el.checked ? "Yes" : "");
@@ -178,7 +244,8 @@
   }
 
   const mark = (f, color, title) => f.els.forEach((e) => {
-    const target = (e.type === "radio" || e.type === "checkbox") ? (e.closest("label") || e.parentElement || e) : e;
+    const target = f.combo && f.control ? f.control
+      : (e.type === "radio" || e.type === "checkbox") ? (e.closest("label") || e.parentElement || e) : e;
     target.style.outline = "2px solid " + color; target.style.outlineOffset = "2px";
     if (title) target.title = title;
   });
@@ -249,7 +316,10 @@
     $("go").disabled = true; $("asks").innerHTML = "";
     status("Reading the form…");
     collect();
-    const payload = [...fields].map(([id, f]) => ({ id, label: f.label, type: f.type, options: f.options, required: f.required, maxLength: f.maxLength }));
+    await probeCombos();
+    // A custom dropdown with known options is a choice question: one answer, or several for "all that apply".
+    const kind = (f) => (f.combo && f.options.length ? (f.multi ? "checkbox" : "select") : f.type);
+    const payload = [...fields].map(([id, f]) => ({ id, label: f.label, type: kind(f), options: f.options, required: f.required, maxLength: f.maxLength }));
     if (!payload.length) { status("No form fields found on this page.", true); $("go").disabled = false; return; }
     status(`Filling ${payload.length} fields… (AI answers can take a few seconds)`);
     const r = await send({ type: "fill", fields: payload, job: jobInfo() });
@@ -262,7 +332,7 @@
       if (a.action === "file") { if (await attachResume(f)) { filled++; mark(f, "#4dc76b"); } continue; }
       if (a.action === "ask") { asks.push([a, f]); mark(f, "#ffb86b", "Orbit needs your answer"); if (a.note) note = a.note; continue; }
       if (a.action !== "fill") continue;
-      if (currentValue(f) && !same(currentValue(f), a.value) && f.type !== "select") continue; // don't overwrite what you typed
+      if (currentValue(f) && !same(currentValue(f), a.value) && f.type !== "select") continue; // don't overwrite what you chose
       if (await setValue(f, a.value)) {
         filled++;
         if (a.draft) { drafts++; mark(f, "#ffd166", "AI draft from Orbit: review before submitting"); } else mark(f, "#4dc76b");
@@ -282,12 +352,12 @@
       const q = document.createElement("div"); q.className = "q";
       const lab = document.createElement("label"); lab.textContent = a.ask || f.label; q.appendChild(lab);
       let inp;
-      if (f.options.length && f.type !== "checkbox") {
+      if (f.options.length && f.type !== "checkbox" && !f.multi) {
         inp = document.createElement("select");
         inp.appendChild(new Option("Choose…", ""));
         f.options.forEach((o) => inp.appendChild(new Option(o, o)));
       } else if (f.type === "textarea") { inp = document.createElement("textarea"); inp.rows = 3; }
-      else { inp = document.createElement("input"); if (f.options.length) inp.placeholder = f.options.join(" | "); }
+      else { inp = document.createElement("input"); if (f.options.length) { inp.placeholder = "Pick any, separated by |"; inp.title = f.options.join(" | "); } }
       q.appendChild(inp); box.appendChild(q); inputs.push([inp, f]);
     }
     const btn = document.createElement("button");

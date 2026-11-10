@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Orbit Autofill",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Fills job applications from your Orbit profile. Everything stays on your Mac; nothing is submitted for you.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj7lByqwWfJkk31mx2Tb+JtJyStP900QymnZ0R3BfbJHMMM3bgzZKuS5PsXnxz4H04AQKqB8iOtC8SxxidLd+l2S/YJMfF8uO76kD9lRlOei7k/oCp0A2V8tqM70VCygoYYnkKS7B+OJdTGoM8QYpeOa5Yq3W9AGVazxnE1VGfJya9dXovKt9TUKTY9eZj+PY6o776L5+g3Y7XwU1PXZ+dSYpLzo39dtNOmmCiHTfhuQw5Hg068WitN0j/i/mPiet/g3IY8mlewQ/Uc2d/6EPprpJ8ZyeeaZdFDilzbXv/UEb+4CD20Y6jJ1Ub9lFpTVLZay0N0E28mNO1+vpxKDtIwIDAQAB",
   "permissions": ["nativeMessaging", "activeTab", "scripting"],
