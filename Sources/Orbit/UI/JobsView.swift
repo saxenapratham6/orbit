@@ -234,7 +234,7 @@ struct JobsView: View {
     private func field(_ title: String, _ path: WritableKeyPath<ResumeProfile, String>) -> some View {
         TextField(title, text: Binding(get: { jobs.data.profile[keyPath: path] },
                                        set: { v in jobs.update { $0.profile[keyPath: path] = v } }))
-            .textFieldStyle(.roundedBorder).font(.caption)
+            .textFieldStyle(OrbitFieldStyle()).font(.caption)
     }
 
     // MARK: Answers
@@ -245,75 +245,158 @@ struct JobsView: View {
         }
     }
 
+    /// An icon and colour for what a saved question is about.
+    private func look(for question: String) -> (String, Color) {
+        switch FormMatcher.topic(question) {
+        case "gender", "transgender", "pronouns", "orientation": return ("person.fill", Tab.jobs.tint)
+        case "race", "hispanic": return ("globe.americas.fill", Tab.files.tint)
+        case "veteran": return ("shield.lefthalf.filled", Tab.vault.tint)
+        case "disability": return ("figure.roll", Tab.vault.tint)
+        case "sponsorship": return ("airplane", Tab.reminders.tint)
+        default: break
+        }
+        let q = question.lowercased()
+        if q.contains("authoriz") || q.contains("eligible") || q.contains("legally") { return ("checkmark.seal.fill", Tab.vault.tint) }
+        if q.contains("salary") || q.contains("compensation") || q.contains("pay") { return ("dollarsign.circle.fill", Tab.reminders.tint) }
+        if q.contains("hear about") || q.contains("referr") { return ("megaphone.fill", Tab.files.tint) }
+        if q.contains("start") || q.contains("available") || q.contains("notice") { return ("calendar", Tab.reminders.tint) }
+        if q.contains("reloc") || q.contains("hybrid") || q.contains("office") || q.contains("remote") || q.contains("location") { return ("mappin.and.ellipse", Tab.files.tint) }
+        return ("text.bubble.fill", Color(white: 0.75))
+    }
+
     private var answers: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Answers you've given on applications. Orbit reuses them when the same question comes up, and the AI uses them as facts about you.")
-                .font(.caption2).foregroundStyle(Color.dim)
-            Card {
-                VStack(spacing: 6) {
-                    TextField("Question, e.g. “Do you require sponsorship?”", text: $newQ).textFieldStyle(.roundedBorder)
-                    HStack {
-                        TextField("Your answer", text: $newA).textFieldStyle(.roundedBorder)
-                        Button("Add") { jobs.saveAnswer(question: newQ, answer: newA); newQ = ""; newA = "" }
-                            .buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint)).disabled(newQ.isEmpty || newA.isEmpty)
-                    }
-                }.font(.caption)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "Add an answer", icon: "plus", tint: Tab.jobs.tint)
+                TextField("Question, e.g. “Do you require sponsorship?”", text: $newQ).textFieldStyle(OrbitFieldStyle())
+                HStack(spacing: 8) {
+                    TextField("Your answer", text: $newA).textFieldStyle(OrbitFieldStyle())
+                        .onSubmit { addAnswer() }
+                    Button("Add") { addAnswer() }
+                        .buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint)).disabled(newQ.isEmpty || newA.isEmpty)
+                }
+                Text("Orbit reuses these when the same question comes up, in whatever wording the form uses.")
+                    .font(.system(size: 10)).foregroundStyle(Color.dim)
             }
-            if jobs.data.answers.count > 6 { TextField("Search answers", text: $search).textFieldStyle(.roundedBorder).font(.caption) }
-            ForEach(filteredAnswers) { a in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(a.question).font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.dim).lineLimit(3)
-                    if editing == a.id {
-                        HStack {
-                            TextField("Answer", text: $editText).textFieldStyle(.roundedBorder).font(.caption)
-                                .onSubmit { jobs.saveAnswer(question: a.question, answer: editText); editing = nil }
-                            Button("Save") { jobs.saveAnswer(question: a.question, answer: editText); editing = nil }.font(.caption)
-                        }
-                    } else {
-                        HStack(alignment: .top) {
-                            Text(a.answer).font(.system(size: 12)).lineLimit(4)
-                            Spacer()
-                            Button { editing = a.id; editText = a.answer } label: { Image(systemName: "pencil") }.buttonStyle(.plain)
-                            Button { jobs.deleteAnswer(a) } label: { Image(systemName: "trash") }.buttonStyle(.plain).foregroundStyle(Color.dim)
-                        }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(LinearGradient(colors: [Tab.jobs.tint.opacity(0.16), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tab.jobs.tint.opacity(0.22))))
+
+            if jobs.data.answers.count > 6 {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Color.dim)
+                    TextField("Search \(jobs.data.answers.count) answers", text: $search).textFieldStyle(.plain).font(.system(size: 12))
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Color.dim)
                     }
                 }
-                .padding(10)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+            }
+
+            if jobs.data.answers.isEmpty {
+                Text("No saved answers yet. They're added as you answer questions in the browser panel.")
+                    .font(.caption).foregroundStyle(Color.dim).padding(.top, 4)
+            }
+            ForEach(filteredAnswers) { a in
+                let style = look(for: a.question)
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: style.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(style.1)
+                        .frame(width: 30, height: 30)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(style.1.opacity(0.16)))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(a.question.trimmingCharacters(in: CharacterSet(charactersIn: ": *")))
+                            .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim).lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if editing == a.id {
+                            HStack(spacing: 6) {
+                                TextField("Answer", text: $editText).textFieldStyle(OrbitFieldStyle())
+                                    .onSubmit { jobs.saveAnswer(question: a.question, answer: editText); editing = nil }
+                                IconButton(icon: "checkmark", tint: Tab.vault.tint, help: "Save") {
+                                    jobs.saveAnswer(question: a.question, answer: editText); editing = nil
+                                }
+                                IconButton(icon: "xmark", help: "Cancel") { editing = nil }
+                            }
+                        } else {
+                            Text(a.answer).font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if editing != a.id {
+                        IconButton(icon: "pencil", help: "Edit") { editing = a.id; editText = a.answer }
+                        IconButton(icon: "trash", tint: .red, help: "Delete") { jobs.deleteAnswer(a) }
+                    }
+                }
+                .padding(11)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.09)))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
             }
         }
     }
 
+    private func addAnswer() {
+        jobs.saveAnswer(question: newQ, answer: newA)
+        newQ = ""; newA = ""
+    }
+
     // MARK: Applications
 
+    private func statusColor(_ status: String) -> Color {
+        switch status {
+        case "Offer": return Tab.vault.tint
+        case "Interview", "Online assessment": return Tab.reminders.tint
+        case "Rejected": return Color.red.opacity(0.85)
+        default: return Tab.jobs.tint
+        }
+    }
+
     private var applications: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if jobs.data.applications.isEmpty {
-                Text("Applications you submit (or mark as applied in the browser panel) are logged here.")
-                    .font(.caption).foregroundStyle(Color.dim)
+                VStack(spacing: 6) {
+                    Image(systemName: "paperplane").font(.system(size: 22)).foregroundStyle(Tab.jobs.tint)
+                    Text("No applications yet").font(.system(size: 12, weight: .semibold))
+                    Text("They're logged when you submit, or when you click Mark as applied in the browser panel.")
+                        .font(.caption2).foregroundStyle(Color.dim).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
             }
             ForEach(jobs.data.applications) { app in
-                HStack(spacing: 8) {
+                let tint = statusColor(app.status)
+                HStack(spacing: 10) {
+                    Text(String(app.company.prefix(1)).uppercased())
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .frame(width: 32, height: 32)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(tint.opacity(0.22)))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(app.title.isEmpty ? app.url : app.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Text("\(app.company) · \(app.date.formatted(date: .abbreviated, time: .omitted))").font(.caption2).foregroundStyle(Color.dim)
+                        Text(app.title.isEmpty ? app.url : app.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text("\(app.company.capitalized) · \(app.date.formatted(date: .abbreviated, time: .omitted))")
+                            .font(.system(size: 10)).foregroundStyle(Color.dim)
                     }
-                    Spacer()
-                    Menu(app.status) {
+                    Spacer(minLength: 4)
+                    Menu {
                         ForEach(["Applied", "Online assessment", "Interview", "Offer", "Rejected"], id: \.self) { s in
                             Button(s) { jobs.setStatus(app, s) }
                         }
                         Divider()
                         Button("Remove", role: .destructive) { jobs.deleteApplication(app) }
+                    } label: {
+                        Text(app.status).font(.system(size: 10, weight: .bold, design: .rounded))
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(Capsule().fill(tint.opacity(0.25)))
+                            .foregroundStyle(Color.white)
                     }
-                    .menuStyle(.borderlessButton).fixedSize().font(.caption)
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     if let u = URL(string: app.url) {
-                        Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square") }.buttonStyle(.plain)
+                        IconButton(icon: "arrow.up.right", help: "Open posting") { NSWorkspace.shared.open(u) }
                     }
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.09)))
+                .padding(11)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.07))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
             }
         }
     }

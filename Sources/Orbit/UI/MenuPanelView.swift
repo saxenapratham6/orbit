@@ -67,12 +67,8 @@ struct MenuPanelView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(AngularGradient(colors: [Tab.reminders.tint, Tab.vault.tint, Tab.files.tint, Tab.reminders.tint], center: .center))
-                Image(systemName: "circle.circle").font(.system(size: 30, weight: .bold))
-            }
-            .frame(width: 64, height: 64)
+            OrbitLogo(size: 64)
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
             VStack(alignment: .leading, spacing: 4) {
                 Text(engine.nextUp?.title ?? "All caught up").font(.system(size: 15, weight: .bold)).lineLimit(2)
                 Text(engine.nextUp?.due.map { "Due " + $0.formatted(.relative(presentation: .named)) }

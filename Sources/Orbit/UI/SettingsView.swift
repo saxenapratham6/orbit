@@ -23,9 +23,9 @@ struct SettingsView: View {
                     }.pickerStyle(.segmented).labelsHidden()
                     if settings.provider == "claude" {
                         secret("Anthropic API key", $anthropicKey, .anthropicKey)
-                        TextField("Model", text: $settings.claudeModel).textFieldStyle(.roundedBorder)
+                        TextField("Model", text: $settings.claudeModel).textFieldStyle(OrbitFieldStyle())
                     } else {
-                        TextField("Ollama model (e.g. llama3.2)", text: $settings.ollamaModel).textFieldStyle(.roundedBorder)
+                        TextField("Ollama model (e.g. llama3.2)", text: $settings.ollamaModel).textFieldStyle(OrbitFieldStyle())
                     }
                 }
 
@@ -40,13 +40,13 @@ struct SettingsView: View {
                     }
                     Toggle("Gmail", isOn: $settings.useGmail)
                     if settings.useGmail {
-                        TextField("you@gmail.com", text: $settings.gmailAddress).textFieldStyle(.roundedBorder)
+                        TextField("you@gmail.com", text: $settings.gmailAddress).textFieldStyle(OrbitFieldStyle())
                         secret("Google app password", $gmailPass, .gmailAppPassword)
                         Link("Create an app password", destination: URL(string: "https://myaccount.google.com/apppasswords")!).font(.caption)
                     }
                     Toggle("Canvas", isOn: $settings.useCanvas)
                     if settings.useCanvas {
-                        TextField("canvas.yourschool.edu", text: $settings.canvasDomain).textFieldStyle(.roundedBorder)
+                        TextField("canvas.yourschool.edu", text: $settings.canvasDomain).textFieldStyle(OrbitFieldStyle())
                         secret("Canvas access token", $canvasToken, .canvasToken)
                         Text("Canvas › Account › Settings › New Access Token").font(.caption2).foregroundStyle(Color.dim)
                     }
@@ -91,7 +91,7 @@ struct SettingsView: View {
                     if vault.state != .notSetUp {
                         Text("Backups are encrypted with a recovery passphrase so you can restore on a new Mac. Without one, losing this Mac means losing the vault.")
                             .font(.caption2).foregroundStyle(Color.dim)
-                        SecureField("Recovery passphrase (16+ characters)", text: $recovery).textFieldStyle(.roundedBorder)
+                        SecureField("Recovery passphrase (16+ characters)", text: $recovery).textFieldStyle(OrbitFieldStyle())
                         HStack {
                             Button("Export backup…") { exportBackup() }.disabled(recovery.count < 16)
                             Button("Import…") { importBackup() }.disabled(recovery.count < 16)
@@ -121,10 +121,15 @@ struct SettingsView: View {
         return " (\(t.title) · \(t.account))"
     }
 
+    private static let icons = ["AI": "sparkles", "Reminder sources": "tray.and.arrow.down", "Reminders": "checklist",
+                                "Vault": "lock.shield", "CLI": "terminal"]
+    private static let tints = ["AI": Tab.jobs.tint, "Reminder sources": Tab.files.tint, "Reminders": Tab.reminders.tint,
+                                "Vault": Tab.vault.tint, "CLI": Color(white: 0.8)]
+
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(Color.dim)
+                SectionHeader(title: title, icon: Self.icons[title] ?? "gearshape", tint: Self.tints[title] ?? Color(white: 0.8))
                 content()
             }
             .font(.system(size: 12))
@@ -133,7 +138,7 @@ struct SettingsView: View {
 
     private func secret(_ label: String, _ binding: Binding<String>, _ item: Credentials.Item) -> some View {
         HStack {
-            SecureField(Credentials.has(item) ? "\(label) (saved)" : label, text: binding).textFieldStyle(.roundedBorder)
+            SecureField(Credentials.has(item) ? "\(label) (saved)" : label, text: binding).textFieldStyle(OrbitFieldStyle())
             Button(saved.contains(item) ? "Saved" : "Save") {
                 Credentials.set(item, binding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines))
                 binding.wrappedValue = ""

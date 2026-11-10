@@ -42,13 +42,13 @@ struct VaultView: View {
                 Toggle("Touch ID only (no Mac-password fallback)", isOn: $biometryOnly).font(.caption)
                 Toggle("Also require a passphrase (second factor)", isOn: $usePassphrase).font(.caption)
                 if usePassphrase {
-                    SecureField("Passphrase, 12+ characters", text: $passphrase).textFieldStyle(.roundedBorder)
+                    SecureField("Passphrase, 12+ characters", text: $passphrase).textFieldStyle(OrbitFieldStyle())
                 }
                 Button("Create Vault") {
                     vault.setUp(passphrase: usePassphrase ? passphrase : nil, biometryOnly: biometryOnly)
                     passphrase = ""
                 }
-                .buttonStyle(.borderedProminent).tint(Tab.vault.tint)
+                .buttonStyle(ChipButtonStyle(tint: Tab.vault.tint))
                 .disabled(vault.busy || (usePassphrase && passphrase.count < 12))
             }
         }
@@ -59,13 +59,13 @@ struct VaultView: View {
             Image(systemName: "lock.fill").font(.system(size: 34)).foregroundStyle(Tab.vault.tint).padding(.top, 30)
             Text("Vault locked").font(.headline)
             if vault.needsPassphrase {
-                SecureField("Passphrase", text: $passphrase).textFieldStyle(.roundedBorder).frame(width: 220)
+                SecureField("Passphrase", text: $passphrase).textFieldStyle(OrbitFieldStyle()).frame(width: 220)
                     .onSubmit(unlock)
             }
             Button(action: unlock) {
                 Label(vault.busy ? "Waiting for Touch ID…" : "Unlock with Touch ID", systemImage: "touchid")
             }
-            .buttonStyle(.borderedProminent).tint(Tab.vault.tint).disabled(vault.busy)
+            .buttonStyle(ChipButtonStyle(tint: Tab.vault.tint)).disabled(vault.busy)
             .keyboardShortcut(.defaultAction)
         }
         .frame(maxWidth: .infinity)
@@ -96,9 +96,9 @@ struct VaultView: View {
             if adding {
                 Card {
                     VStack(spacing: 8) {
-                        TextField("Name (e.g. OPENAI_API_KEY)", text: $newName).textFieldStyle(.roundedBorder)
-                        SecureField("Secret", text: $newValue).textFieldStyle(.roundedBorder)
-                        TextField("Note (optional)", text: $newNote).textFieldStyle(.roundedBorder)
+                        TextField("Name (e.g. OPENAI_API_KEY)", text: $newName).textFieldStyle(OrbitFieldStyle())
+                        SecureField("Secret", text: $newValue).textFieldStyle(OrbitFieldStyle())
+                        TextField("Note (optional)", text: $newNote).textFieldStyle(OrbitFieldStyle())
                         HStack {
                             Button("Paste secret") {
                                 newValue = NSPasteboard.general.string(forType: .string) ?? ""
@@ -109,7 +109,7 @@ struct VaultView: View {
                                 vault.add(name: newName, value: newValue, note: newNote)
                                 newName = ""; newValue = ""; newNote = ""; adding = false
                             }
-                            .buttonStyle(.borderedProminent).tint(Tab.vault.tint).disabled(newName.isEmpty || newValue.isEmpty)
+                            .buttonStyle(ChipButtonStyle(tint: Tab.vault.tint)).disabled(newName.isEmpty || newValue.isEmpty)
                         }
                     }
                 }

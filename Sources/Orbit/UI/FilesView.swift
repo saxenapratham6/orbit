@@ -89,7 +89,7 @@ struct FilesView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Shrink under").font(.caption.weight(.semibold)).foregroundStyle(Color.dim)
                 HStack {
-                    TextField("MB", text: $targetMB).textFieldStyle(.roundedBorder).frame(width: 60)
+                    TextField("MB", text: $targetMB).textFieldStyle(OrbitFieldStyle()).frame(width: 60)
                     Text("MB").foregroundStyle(Color.dim)
                     ForEach(["1", "5", "10", "25"], id: \.self) { mb in
                         Button(mb) { targetMB = mb }.buttonStyle(.plain).font(.caption)
@@ -97,7 +97,7 @@ struct FilesView: View {
                             .background(Capsule().fill(Color.white.opacity(targetMB == mb ? 0.2 : 0.06)))
                     }
                     Spacer()
-                    Button("Shrink") { shrink() }.buttonStyle(.borderedProminent).tint(Tab.files.tint).controlSize(.small)
+                    Button("Shrink") { shrink() }.buttonStyle(ChipButtonStyle(tint: Tab.files.tint))
                 }
             }
         }

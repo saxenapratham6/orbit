@@ -1,3 +1,5 @@
+<img src="Resources/logo.png" width="96" alt="Orbit logo">
+
 # Orbit
 
 A floating mini-player-style widget for macOS with four tools: files, a key vault, AI reminders, and job-application autofill.

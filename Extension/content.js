@@ -267,7 +267,7 @@
       [hidden] { display: none !important; }
       .pill { background:#131317; color:#fff; border:1px solid #ffffff2e; border-radius:999px; padding:9px 15px; font-size:13px;
               font-weight:600; cursor:pointer; box-shadow:0 6px 20px #0006; display:flex; gap:8px; align-items:center; }
-      .dot { width:14px; height:14px; border-radius:50%; background:conic-gradient(#ff9e4d,#4dd99e,#5c9eff,#ff9e4d); }
+      .dot { width:18px; height:18px; flex:none; display:block; }
       .card { width:340px; max-height:72vh; overflow:auto; background:#131317; color:#fff; border:1px solid #ffffff2e;
               border-radius:16px; padding:14px; box-shadow:0 10px 34px #0008; font-size:13px; }
       .head { display:flex; align-items:center; gap:8px; font-weight:700; font-size:14px; margin-bottom:10px; }
@@ -284,9 +284,9 @@
       .row { display:flex; gap:8px; margin-top:10px; } .legend { color:#ffffff8c; font-size:11px; margin-top:8px; line-height:1.5; }
       b.g { color:#72e58c; } b.y { color:#ffd166; } b.o { color:#ffb86b; }
     </style>
-    <div class="pill" id="pill"><div class="dot"></div>Orbit autofill</div>
+    <div class="pill" id="pill"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="url(#og)"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2"/></g></svg>Orbit autofill</div>
     <div class="card" id="card" hidden>
-      <div class="head"><div class="dot"></div><span>Orbit</span><div class="x" id="close">✕</div></div>
+      <div class="head"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="url(#og2)"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2"/></g></svg><span>Orbit</span><div class="x" id="close">✕</div></div>
       <button class="main" id="go">Autofill this page</button>
       <div class="status" id="status"></div>
       <div id="asks"></div>

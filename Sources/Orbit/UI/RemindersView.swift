@@ -20,8 +20,8 @@ struct RemindersView: View {
                             .buttonStyle(.plain).foregroundStyle(Tab.reminders.tint).disabled(quick.isEmpty)
                     }
                     HStack {
-                        Toggle("From someone", isOn: $forSomeone).toggleStyle(.checkbox).font(.caption)
-                        if forSomeone { TextField("Name", text: $person).textFieldStyle(.roundedBorder).controlSize(.small) }
+                        Toggle("From someone", isOn: $forSomeone).font(.caption).fixedSize()
+                        if forSomeone { TextField("Name", text: $person).textFieldStyle(OrbitFieldStyle()).controlSize(.small) }
                     }
                 }
             }
@@ -35,7 +35,7 @@ struct RemindersView: View {
                 Button { Task { await engine.sync() } } label: {
                     if engine.syncing { ProgressView().controlSize(.small) } else { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                 }
-                .buttonStyle(.bordered).controlSize(.small).disabled(engine.syncing)
+                .buttonStyle(ChipButtonStyle()).disabled(engine.syncing)
             }
 
             destination

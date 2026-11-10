@@ -123,17 +123,18 @@ struct BubbleView: View {
 
     private var bubble: some View {
         ZStack(alignment: .topTrailing) {
-            Circle()
-                .fill(AngularGradient(colors: [Tab.reminders.tint, Tab.vault.tint, Tab.files.tint, Tab.reminders.tint], center: .center))
-                .overlay(Circle().fill(Color.black.opacity(0.25)).padding(5))
+            OrbitLogo(size: Layout.bubble, circular: true)
                 .overlay(
-                    Image(systemName: engine.syncing ? "arrow.triangle.2.circlepath" : "circle.circle")
-                        .font(.system(size: 21, weight: .bold))
+                    // While syncing, a light arc circles the logo.
+                    Circle().trim(from: 0, to: 0.28)
+                        .stroke(Color.white.opacity(engine.syncing ? 0.95 : 0), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .padding(2.5)
                         .rotationEffect(.degrees(engine.syncing && spin ? 360 : 0))
                         .animation(engine.syncing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: spin)
+                        .animation(engine.syncing ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: engine.syncing)
                         .onAppear { spin = true }
                 )
-                .overlay(Circle().strokeBorder(Color.white.opacity(revealed ? 0.5 : 0.2), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Color.white.opacity(revealed ? 0.55 : 0.22), lineWidth: 1))
                 .frame(width: Layout.bubble, height: Layout.bubble)
                 .scaleEffect(overBubble ? 1.07 : 1)
                 .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
@@ -235,12 +236,7 @@ struct PillView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(LinearGradient(colors: [Tab.reminders.tint, Tab.files.tint], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: engine.syncing ? "arrow.triangle.2.circlepath" : "circle.circle")
-                    .font(.system(size: 16, weight: .bold))
-            }
-            .frame(width: 40, height: 40)
+            OrbitLogo(size: 40, circular: true)
             .onTapGesture { state.open(.reminders) }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -300,9 +296,10 @@ struct ExpandedView: View {
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26)
                 Button { state.collapse() } label: {
-                    Image(systemName: state.collapsedStyle == .bubble ? "circle.circle" : "chevron.up")
-                        .font(.system(size: 12, weight: .bold))
-                        .frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.1)))
+                    Group {
+                        if state.collapsedStyle == .bubble { OrbitLogo(size: 26, circular: true) }
+                        else { Image(systemName: "chevron.up").font(.system(size: 12, weight: .bold)).frame(width: 26, height: 26).background(Circle().fill(Color.white.opacity(0.1))) }
+                    }
                 }
                 .buttonStyle(.plain)
                 .help(state.collapsedStyle == .bubble ? "Shrink to bubble" : "Collapse")
@@ -322,6 +319,11 @@ struct ExpandedView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .clipped()
+            // One look for every tab: capsule buttons, switches and accents in the tab's colour.
+            .buttonStyle(ChipButtonStyle())
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(state.tab.tint)
         }
         // Tabs that know their natural height report it; the window then shrinks to fit (never past the size you set).
         .onPreferenceChange(FitHeightKey.self) { h in
@@ -450,7 +452,52 @@ struct Card<Content: View>: View {
         content
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.10)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.06))))
+    }
+}
+
+/// Dark rounded text field used everywhere (the system bordered field looks grey and boxy here).
+struct OrbitFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .textFieldStyle(.plain)
+            .font(.system(size: 12))
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.28))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.12))))
+    }
+}
+
+/// Small titled header for a card: tinted icon + label.
+struct SectionHeader: View {
+    let title: String
+    let icon: String
+    var tint: Color = .white
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+                .frame(width: 22, height: 22).background(Circle().fill(tint.opacity(0.18)))
+            Text(title).font(.system(size: 12, weight: .semibold, design: .rounded))
+        }
+    }
+}
+
+/// Round icon button for row actions (edit, delete, reveal, copy).
+struct IconButton: View {
+    let icon: String
+    var tint: Color = .white
+    var help: String = ""
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint == .white ? Color.white.opacity(0.8) : tint)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(tint.opacity(tint == .white ? 0.09 : 0.16)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain).help(help)
     }
 }
 

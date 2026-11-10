@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "circle.circle", accessibilityDescription: "Orbit")
+        statusItem.button?.image = OrbitBrand.menuBarImage()
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusClicked)
         popover.behavior = .transient
