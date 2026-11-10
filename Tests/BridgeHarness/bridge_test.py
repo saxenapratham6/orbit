@@ -69,6 +69,25 @@ a = {x["id"]: x for x in talk([{"type": "fill", "fields": fields, "job": {}}])[0
 check("saved answer is reused next time", a["f6"] == dict(id="f6", action="fill", value="Yes", source="saved"))
 check("status counts", talk([{"type": "status"}])[0].get("answers") == 1)
 
+talk([{"type": "save", "items": [{"question": "Gender", "answer": "Male", "type": "select"},
+    {"question": "Race", "answer": "Asian | White", "type": "checkbox"},
+    {"question": "Will you require visa sponsorship?", "answer": "No", "type": "radio"}]}])
+more = [
+    dict(id="g1", label="I identify my gender as:", type="select", options=["Man", "Woman", "Non-binary", "I don't wish to answer"]),
+    dict(id="g2", label="I identify my race/ethnicity as (please mark all that apply):", type="checkbox",
+         options=["Asian (Not Hispanic or Latino)", "White (Not Hispanic or Latino)", "Black or African American"]),
+    dict(id="g3", label="Do you now or in the future require immigration support or visa sponsorship to continue working in the United States?",
+         type="select", options=["Yes, I will require sponsorship", "No, I do not require sponsorship"]),
+    dict(id="g4", label="I identify my sexual orientation as:", type="select", options=["Heterosexual", "Gay or Lesbian"]),
+    dict(id="g5", label="I identify my gender as:", type="select", options=["Agender", "Bigender"]),
+]
+a = {x["id"]: x for x in talk([{"type": "fill", "fields": more, "job": {}}])[0]["answers"]}
+check('saved "Male" picks the form\'s "Man"', a["g1"].get("value") == "Man" and a["g1"]["source"] == "saved")
+check("multi-select answers mapped to the form's wording", a["g2"].get("value") == "Asian (Not Hispanic or Latino) | White (Not Hispanic or Latino)")
+check('saved "No" picks the full "No, I do not require sponsorship"', a["g3"].get("value") == "No, I do not require sponsorship")
+check("a different topic is still asked, not guessed", a["g4"]["action"] == "ask")
+check("no equivalent option: asked, not forced", a["g5"]["action"] == "ask")
+
 talk([{"type": "applied", "job": {"url": "https://x.test/job", "company": "X", "title": "SWE"}}] * 2)
 r = talk([{"type": "resume"}])[0]
 check("resume returned to the extension", r.get("name") == "resume.pdf" and r.get("base64") == "JVBERi10ZXN0")

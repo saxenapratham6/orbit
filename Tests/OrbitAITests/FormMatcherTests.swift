@@ -63,6 +63,48 @@ final class FormMatcherTests: XCTestCase {
         XCTAssertNil(FormMatcher.savedAnswer(label: "Do you have a non-compete agreement?", saved: saved))
     }
 
+    func testAnswersAdaptToEachFormsWording() {
+        let cases: [(String, [String], String)] = [
+            ("Male", ["Man", "Woman", "Non-binary", "I don't wish to answer"], "Man"),
+            ("Man", ["Male", "Female", "Decline to self-identify"], "Male"),
+            ("Female", ["Man", "Woman", "Non-binary"], "Woman"),
+            ("Male", ["Cisgender man", "Cisgender woman", "Transgender"], "Cisgender man"),
+            ("No", ["Yes, I will require sponsorship", "No, I do not require sponsorship"], "No, I do not require sponsorship"),
+            ("Yes", ["Yes, I am authorized", "No, I am not"], "Yes, I am authorized"),
+            ("Asian", ["White (Not Hispanic or Latino)", "Asian (Not Hispanic or Latino)", "Hispanic or Latino"], "Asian (Not Hispanic or Latino)"),
+            ("I am not a veteran", ["I am a veteran", "I am not a protected veteran", "I don't wish to answer"], "I am not a protected veteran"),
+            ("No", ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"],
+             "No, I do not have a disability and have not had one in the past"),
+            ("Prefer not to say", ["Yes", "No", "I do not want to answer"], "I do not want to answer"),
+            ("Straight", ["Heterosexual", "Gay or Lesbian", "Bisexual"], "Heterosexual"),
+            ("Hispanic", ["Hispanic or Latinx", "Not Hispanic or Latinx"], "Hispanic or Latinx"),
+            ("He/Him", ["He/Him/His", "She/Her/Hers", "They/Them/Theirs"], "He/Him/His"),
+        ]
+        for (value, options, want) in cases {
+            XCTAssertEqual(FormMatcher.bestOption(value, options: options), want, "\(value) in \(options)")
+        }
+        // Must not pick the opposite or an unrelated option.
+        XCTAssertNotEqual(FormMatcher.bestOption("Man", options: ["Woman", "Non-binary"]), "Woman")
+        XCTAssertNil(FormMatcher.bestOption("Yes", options: ["Yes, full time", "Yes, part time", "No"]))   // two different yeses: ask
+        XCTAssertEqual(FormMatcher.bestOptions("Asian | White", options: ["Asian (Not Hispanic or Latino)", "White (Not Hispanic or Latino)", "Black or African American"]),
+                       "Asian (Not Hispanic or Latino) | White (Not Hispanic or Latino)")
+    }
+
+    func testSavedAnswersCarryAcrossWordings() {
+        let saved = [(question: "Gender", answer: "Male"), (question: "Veteran Status", answer: "I am not a veteran"),
+                     (question: "Race", answer: "Asian"), (question: "Will you require visa sponsorship?", answer: "No"),
+                     (question: "Disability status", answer: "No")]
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "I identify my gender as:", saved: saved), "Male")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Are you a protected veteran?", saved: saved), "I am not a veteran")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "I identify my race/ethnicity as (please mark all that apply):", saved: saved), "Asian")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Do you now or in the future require immigration support or visa sponsorship to continue working in the United States?", saved: saved), "No")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "I have a disability:", saved: saved), "No")
+        // Different topics stay separate.
+        XCTAssertNil(FormMatcher.savedAnswer(label: "I identify my sexual orientation as:", saved: saved))
+        XCTAssertNil(FormMatcher.savedAnswer(label: "Do you identify as transgender?", saved: saved))
+        XCTAssertNil(FormMatcher.savedAnswer(label: "I identify as:", saved: saved))
+    }
+
     func testWorthSaving() {
         XCTAssertTrue(FormMatcher.worthSaving(label: "Expected salary", answer: "90000", type: "text"))
         XCTAssertFalse(FormMatcher.worthSaving(label: "Password", answer: "x", type: "password"))

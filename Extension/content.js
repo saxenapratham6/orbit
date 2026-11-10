@@ -174,6 +174,11 @@
     for (const w of wanted) {
       let opts = await openMenu(f);
       let pick = opts.find((o) => same(o.textContent, w));
+      if (!pick && opts.length) { // close wording: "Asian" vs "Asian (Not Hispanic or Latino)", but only if unambiguous
+        const lw = w.toLowerCase();
+        const near = opts.filter((o) => { const t = clean(o.textContent).toLowerCase(); return t.startsWith(lw + " ") || t.startsWith(lw + ",") || lw.startsWith(t + " "); });
+        if (near.length === 1) pick = near[0];
+      }
       if (!pick) { // search-as-you-type dropdowns (schools, locations) only list options after typing
         setNative(el, w, true);
         await sleep(600);

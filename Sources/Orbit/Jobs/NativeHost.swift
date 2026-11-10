@@ -146,11 +146,14 @@ enum NativeHost {
         var forAI: [FieldQuery] = []
 
         func resolved(_ f: FieldQuery, _ value: String, _ source: String) -> Bool {
-            if f.options.isEmpty || f.type == "checkbox" {
+            if f.options.isEmpty {
                 out.append(["id": f.id, "action": "fill", "value": value, "source": source])
                 return true
             }
-            guard let opt = FormMatcher.bestOption(value, options: f.options) else { return false }
+            // Your answer in the form's own wording ("Male" -> "Man"); several for "mark all that apply".
+            let mapped = f.type == "checkbox" ? FormMatcher.bestOptions(value, options: f.options)
+                                              : FormMatcher.bestOption(value, options: f.options)
+            guard let opt = mapped else { return false }
             out.append(["id": f.id, "action": "fill", "value": opt, "source": source])
             return true
         }
@@ -163,11 +166,21 @@ enum NativeHost {
                 continue
             }
             if n.isEmpty { out.append(["id": f.id, "action": "skip"]); continue }
-            if let v = FormMatcher.profileValue(label: f.label, profile: data.profile), resolved(f, v, "profile") { continue }
-            if let v = FormMatcher.savedAnswer(label: f.label, saved: saved), resolved(f, v, "saved") { continue }
+            var known: String?
+            if let v = FormMatcher.profileValue(label: f.label, profile: data.profile) {
+                if resolved(f, v, "profile") { continue }
+                known = v
+            }
+            if let v = FormMatcher.savedAnswer(label: f.label, saved: saved) {
+                if resolved(f, v, "saved") { continue }
+                known = known ?? v
+            }
             // A lone checkbox ("I agree to…") is yours to tick.
             if f.type == "checkbox" && f.options.isEmpty { out.append(["id": f.id, "action": "skip"]); continue }
-            forAI.append(f)
+            // You've answered this, but no option matched by rule: let the AI pick the option that means the same.
+            var q = f
+            q.hint = known
+            forAI.append(q)
         }
 
         if !forAI.isEmpty {

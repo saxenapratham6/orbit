@@ -44,6 +44,8 @@ public struct FieldQuery: Codable, Hashable, Sendable {
     public var options: [String]
     public var required: Bool
     public var maxLength: Int?
+    /// The person's own answer to this question, in their words, when it didn't match an option exactly.
+    public var hint: String?
     public init(id: String, label: String, type: String, options: [String] = [], required: Bool = false, maxLength: Int? = nil) {
         self.id = id; self.label = label; self.type = type; self.options = options; self.required = required; self.maxLength = maxLength
     }
@@ -137,6 +139,10 @@ public enum JobsAI {
     - action "skip" for fields that aren't questions for the applicant (search boxes, captchas, promo codes).
 
     Values:
+    - When a field has "their_answer", that is this person's own answer to that question. Choose the option \
+      with the same meaning even if the wording differs ("Male" -> "Man", "No" -> "No, I do not require \
+      sponsorship", "Asian" -> "Asian (Not Hispanic or Latino)"). Only "ask" if no option means the same thing.
+    - Saved answers and profile facts apply to differently-worded questions about the same thing. Use them.
     - For select/radio fields the value must be exactly one of the listed options. For checkbox groups, \
       list the chosen options separated by " | ".
     - For open-ended writing (why this company, describe a project, cover letter, additional info): write \
@@ -159,6 +165,7 @@ public enum JobsAI {
                 var d: [String: Any] = ["id": f.id, "label": f.label, "type": f.type, "required": f.required]
                 if !f.options.isEmpty { d["options"] = Array(f.options.prefix(80)) }
                 if let m = f.maxLength { d["maxLength"] = m }
+                if let h = f.hint { d["their_answer"] = h }
                 return d
             },
         ]
@@ -173,9 +180,13 @@ public enum JobsAI {
             guard let f = valid[a.id] else { return nil }
             var a = a
             // Never let a choice field get a value that isn't one of its options.
-            if a.action == "fill", !f.options.isEmpty, f.type != "checkbox", !f.options.contains(a.value) {
-                a.action = "ask"
-                if a.ask.isEmpty { a.ask = f.label }
+            if a.action == "fill", !f.options.isEmpty {
+                let fixed = f.type == "checkbox" ? FormMatcher.bestOptions(a.value, options: f.options)
+                    : (f.options.contains(a.value) ? a.value : FormMatcher.bestOption(a.value, options: f.options))
+                if let fixed { a.value = fixed } else {
+                    a.action = "ask"
+                    if a.ask.isEmpty { a.ask = f.label }
+                }
             }
             if let m = f.maxLength, a.value.count > m { a.value = String(a.value.prefix(m)) }
             return a
