@@ -96,21 +96,15 @@ enum NativeHost {
         case "fill":
             return ["answers": try fill(msg)]
         case "save":
-            var short: [(question: String, answer: String)] = []
-            var long: [(question: String, answer: String)] = []
-            for i in msg["items"] as? [[String: Any]] ?? [] {
-                guard let q = i["question"] as? String, let a = i["answer"] as? String else { continue }
-                let type = i["type"] as? String ?? "text"
-                guard FormMatcher.worthSaving(label: q, answer: a, type: type) else { continue }
-                let item = (question: String(q.prefix(400)), answer: String(a.prefix(6000)))
-                // Long free-text is specific to one application: keep it as writing material, not as a reusable answer.
-                if type == "textarea" || a.count > 300 { long.append(item) } else { short.append(item) }
-            }
-            // Profile basics already live in the profile; don't duplicate them as "answers".
-            let d = try JobsStore.load()
-            let fresh = short.filter { FormMatcher.profileValue(label: $0.question, profile: d.profile) == nil }
-            try JobsStore.mutate { JobsStore.remember(fresh, in: &$0); JobsStore.rememberEssays(long, in: &$0) }
-            return ["ok": true, "saved": fresh.count + long.count]
+            return try save(msg["items"] as? [[String: Any]] ?? [])
+        case "forget":
+            return try forget(msg["items"] as? [[String: Any]] ?? [])
+        case "match":
+            // Search-as-you-type dropdowns only show their choices after typing; map your answer onto them.
+            let value = msg["value"] as? String ?? ""
+            let options = (msg["options"] as? [String] ?? []).prefix(300).map { String($0.prefix(200)) }
+            let pick = (msg["multi"] as? Bool ?? false) ? FormMatcher.bestOptions(value, options: options) : FormMatcher.bestOption(value, options: options)
+            return pick.map { ["option": $0] } ?? [:]
         case "applied":
             let job = msg["job"] as? [String: Any] ?? [:]
             let url = job["url"] as? String ?? ""
@@ -136,6 +130,79 @@ enum NativeHost {
         }
     }
 
+    /// Remember answers from the page. Returns what was learned so the page can offer Undo.
+    /// `corrected` items are edits you made yourself after Orbit filled the form; those may also
+    /// correct a single profile field (a new phone number), which a plain "remember the page" never does.
+    private static func save(_ items: [[String: Any]]) throws -> [String: Any] {
+        var learned: [[String: Any]] = []
+        try JobsStore.mutate { d in
+            var short: [(question: String, answer: String)] = []
+            var long: [(question: String, answer: String)] = []
+            for i in items {
+                guard let q = i["question"] as? String, let a = i["answer"] as? String else { continue }
+                let type = i["type"] as? String ?? "text"
+                guard FormMatcher.worthSaving(label: q, answer: a, type: type) else { continue }
+                let item = (question: String(q.prefix(400)), answer: String(a.prefix(6000)).trimmingCharacters(in: .whitespacesAndNewlines))
+                let section = i["section"] as? String
+                // Entries of a repeated education/work block are resume data, not reusable answers.
+                if section == "education" || section == "experience" { continue }
+                if FormMatcher.profileValue(label: q, profile: d.profile) != nil || FormMatcher.profileKey(label: q) != nil {
+                    // Profile basics live in the profile; only a deliberate correction changes them.
+                    guard i["corrected"] as? Bool == true, type != "textarea", item.answer.count <= 300,
+                          let key = FormMatcher.profileKey(label: q), let name = FormMatcher.keyName(key),
+                          d.profile[keyPath: key] != item.answer else { continue }
+                    learned.append(["kind": "profile", "key": name, "question": item.question, "previous": d.profile[keyPath: key]])
+                    d.profile[keyPath: key] = item.answer
+                    continue
+                }
+                // Long free-text is specific to one application: keep it as writing material, not as a reusable answer.
+                if type == "textarea" || item.answer.count > 300 {
+                    long.append(item)
+                    learned.append(["kind": "essay", "question": item.question])
+                } else {
+                    let n = FormMatcher.normalize(item.question)
+                    let prev = d.answers.first { FormMatcher.normalize($0.question) == n }
+                    if prev?.answer == item.answer { continue }
+                    short.append(item)
+                    var l: [String: Any] = ["kind": "answer", "question": item.question]
+                    if let prev { l["previous"] = prev.answer }
+                    learned.append(l)
+                }
+            }
+            JobsStore.remember(short, in: &d)
+            JobsStore.rememberEssays(long, in: &d)
+        }
+        return ["ok": true, "saved": learned.count, "learned": learned]
+    }
+
+    /// Undo a save: restore the previous answer or profile value, or drop what was added.
+    private static func forget(_ items: [[String: Any]]) throws -> [String: Any] {
+        try JobsStore.mutate { d in
+            for i in items {
+                let q = FormMatcher.normalize(i["question"] as? String ?? "")
+                let previous = i["previous"] as? String
+                switch i["kind"] as? String {
+                case "answer":
+                    guard !q.isEmpty else { continue }
+                    if let previous, let idx = d.answers.firstIndex(where: { FormMatcher.normalize($0.question) == q }) {
+                        d.answers[idx].answer = previous
+                    } else {
+                        d.answers.removeAll { FormMatcher.normalize($0.question) == q }
+                    }
+                case "essay":
+                    guard !q.isEmpty else { continue }
+                    d.essays.removeAll { FormMatcher.normalize($0.question) == q }
+                case "profile":
+                    if let name = i["key"] as? String, let key = FormMatcher.profileKeyNames[name], let previous {
+                        d.profile[keyPath: key] = previous
+                    }
+                default: continue
+                }
+            }
+        }
+        return ["ok": true]
+    }
+
     private static func fill(_ msg: [String: Any]) throws -> [[String: Any]] {
         let data = try JobsStore.load()
         guard data.hasProfile else { throw JobsError("Import your resume in Orbit's Jobs tab first.") }
@@ -146,6 +213,11 @@ enum NativeHost {
                               options: (f["options"] as? [String] ?? []).prefix(300).map { String($0.prefix(200)) },
                               required: f["required"] as? Bool ?? false, maxLength: f["maxLength"] as? Int)
         }
+        let places = Dictionary((msg["fields"] as? [[String: Any]] ?? []).compactMap { f -> (String, (String?, Int))? in
+            guard let id = f["id"] as? String else { return nil }
+            let sec = f["section"] as? String
+            return (id, (sec == "education" || sec == "experience" ? sec : nil, f["index"] as? Int ?? 0))
+        }, uniquingKeysWith: { a, _ in a })
         let placeholders = Dictionary((msg["fields"] as? [[String: Any]] ?? []).compactMap { f -> (String, String)? in
             guard let id = f["id"] as? String, let ph = f["placeholder"] as? String, !ph.isEmpty else { return nil }
             return (id, String(ph.prefix(200)))
@@ -176,11 +248,18 @@ enum NativeHost {
             }
             if n.isEmpty { out.append(["id": f.id, "action": "skip"]); continue }
             var known: String?
-            if let v = FormMatcher.profileValue(label: f.label, profile: data.profile) {
+            let place = places[f.id] ?? (nil, 0)
+            if let v = FormMatcher.profileValue(label: f.label, profile: data.profile, section: place.0, index: place.1) {
                 if resolved(f, v, "profile") { continue }
                 known = v
             }
-            if let v = FormMatcher.savedAnswer(label: f.label, saved: saved) {
+            // Inside a repeated education/work block the answer is that entry's, never a saved one-off or a guess
+            // (a third "School" block when your resume lists two, or the end date of a job you still have).
+            if place.0 != nil,
+               f.label.range(of: #"(?i)school|university|degree|major|discipline|field of study|gpa|company|employer|title|month|year|date"#, options: .regularExpression) != nil {
+                out.append(["id": f.id, "action": "skip"]); continue
+            }
+            if place.0 == nil, let v = FormMatcher.savedAnswer(label: f.label, saved: saved) {
                 if resolved(f, v, "saved") { continue }
                 known = known ?? v
             }

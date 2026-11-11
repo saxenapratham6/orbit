@@ -1,6 +1,6 @@
 // Relays messages between the page's content script and the Orbit app (native messaging host).
 // Only our own content scripts may talk to it, and only these message types exist.
-const ALLOWED = new Set(["status", "fill", "save", "applied", "resume"]);
+const ALLOWED = new Set(["status", "fill", "save", "forget", "match", "applied", "resume"]);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (sender.id !== chrome.runtime.id || !msg || !ALLOWED.has(msg.type)) {

@@ -140,4 +140,44 @@ final class FormMatcherTests: XCTestCase {
         XCTAssertFalse(FormMatcher.worthSaving(label: "Social Security Number", answer: "123", type: "text"))
         XCTAssertFalse(FormMatcher.worthSaving(label: "Salary", answer: "  ", type: "text"))
     }
+
+    func testLocationWordings() {
+        for label in ["Where are you currently located?", "Location (City, State)", "Where do you currently live?",
+                      "Current location", "City and state"] {
+            XCTAssertEqual(FormMatcher.profileValue(label: label, profile: profile), "Boston, Massachusetts", label)
+        }
+        XCTAssertEqual(FormMatcher.profileValue(label: "Current city", profile: profile), "Boston")
+    }
+
+    func testRepeatedBlocksAndSplitDates() {
+        var p = profile
+        var e2 = Education(); e2.school = "Boston Latin School"; e2.degree = "High School Diploma"; e2.startDate = "2019-09"; e2.endDate = "2023-06"
+        p.education[0].startDate = "2023-09"
+        p.education.append(e2)
+        var x2 = Experience(); x2.company = "Babbage & Co"; x2.title = "Tutor"; x2.startDate = "2024-01"; x2.endDate = "2024-08"
+        p.experience[0].current = true; p.experience[0].startDate = "2026-05"
+        p.experience.append(x2)
+        XCTAssertEqual(FormMatcher.profileValue(label: "School", profile: p, section: "education", index: 1), "Boston Latin School")
+        XCTAssertNil(FormMatcher.profileValue(label: "School", profile: p, section: "education", index: 2))
+        XCTAssertEqual(FormMatcher.profileValue(label: "Start date month", profile: p, section: "education", index: 0), "September")
+        XCTAssertEqual(FormMatcher.profileValue(label: "Start date year", profile: p, section: "education", index: 0), "2023")
+        XCTAssertEqual(FormMatcher.profileValue(label: "End date year", profile: p, section: "education", index: 1), "2023")
+        XCTAssertEqual(FormMatcher.profileValue(label: "Company name", profile: p, section: "experience", index: 1), "Babbage & Co")
+        XCTAssertEqual(FormMatcher.profileValue(label: "Title", profile: p, section: "experience", index: 1), "Tutor")
+        XCTAssertEqual(FormMatcher.profileValue(label: "End month", profile: p, section: "experience", index: 1), "August")
+        XCTAssertNil(FormMatcher.profileValue(label: "End month", profile: p, section: "experience", index: 0), "current job has no end")
+        XCTAssertNil(FormMatcher.profileValue(label: "Start month", profile: p), "no section: not a rule's call")
+        XCTAssertEqual(FormMatcher.profileValue(label: "Graduation year", profile: p), "2027")
+        // Months in whatever form the dropdown uses.
+        XCTAssertEqual(FormMatcher.bestOption("September", options: ["08", "09", "10"]), "09")
+        XCTAssertEqual(FormMatcher.bestOption("September", options: ["Aug", "Sep", "Oct"]), "Sep")
+    }
+
+    func testProfileKeys() {
+        XCTAssertEqual(FormMatcher.profileKey(label: "Phone number"), \ResumeProfile.phone)
+        XCTAssertEqual(FormMatcher.profileKey(label: "Email address"), \ResumeProfile.email)
+        XCTAssertNil(FormMatcher.profileKey(label: "Full name"))
+        XCTAssertNil(FormMatcher.profileKey(label: "School"))
+        XCTAssertNil(FormMatcher.profileKey(label: "Where are you currently located?"))
+    }
 }

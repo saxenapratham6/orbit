@@ -98,4 +98,44 @@ r = talk([{"type": "save", "items": [{"question": "Why do you want to work at Ac
 check("long written answer is kept", r.get("saved") == 1)
 a = {x["id"]: x for x in talk([{"type": "fill", "job": {}, "fields": [dict(id="e1", label="Why do you want to work at Acme?", type="textarea")]}])[0]["answers"]}
 check("...as writing material, not pasted back verbatim", a["e1"]["action"] != "fill" or a["e1"].get("value") != essay)
+
+# --- Learning from your own edits, and undo ---
+r = talk([{"type": "save", "items": [dict(question="Are you able to work from our San Francisco office three days per week?", answer="Yes", type="radio", corrected=True)]}])[0]
+check("a button-group answer you clicked is learned", r.get("saved") == 1 and r["learned"][0]["kind"] == "answer")
+r = talk([{"type": "save", "items": [dict(question="Are you able to work from our San Francisco office three days per week?", answer="No", type="radio", corrected=True)]}])[0]
+check("changing it records the previous answer for undo", r["learned"][0].get("previous") == "Yes")
+talk([{"type": "forget", "items": r["learned"]}])
+a = talk([{"type": "fill", "fields": [dict(id="o1", label="Are you able to work from our San Francisco office three days per week?", type="radio", options=["Yes", "No"])]}])[0]["answers"][0]
+check("undo restores the earlier answer", a.get("value") == "Yes" and a.get("source") == "saved")
+
+r = talk([{"type": "save", "items": [dict(question="Phone", answer="555-999-0000", type="tel")]}])[0]
+check("remembering a page never rewrites your profile", r.get("saved") == 0)
+r = talk([{"type": "save", "items": [dict(question="Phone", answer="555-999-0000", type="tel", corrected=True)]}])[0]
+check("a correction you typed updates the profile", r["learned"][0] == dict(kind="profile", key="phone", question="Phone", previous="555-010-2030"))
+a = talk([{"type": "fill", "fields": [dict(id="p1", label="Phone", type="tel")]}])[0]["answers"][0]
+check("...and is used next time", a.get("value") == "555-999-0000")
+talk([{"type": "forget", "items": r["learned"]}])
+a = talk([{"type": "fill", "fields": [dict(id="p1", label="Phone", type="tel")]}])[0]["answers"][0]
+check("...and undo puts the old one back", a.get("value") == "555-010-2030")
+
+r = talk([{"type": "save", "items": [dict(question="School", answer="MIT", type="text", section="education", corrected=True)]}])[0]
+check("entries of an education block are not saved as answers", r.get("saved") == 0)
+
+# --- Search-as-you-type dropdowns and repeated blocks ---
+r = talk([{"type": "match", "value": "Bachelor of Science", "options": ["Associate's Degree", "Bachelor's Degree", "Master's Degree"]}])[0]
+check("match maps your answer onto search results", r.get("option") == "Bachelor's Degree")
+check("match returns nothing when nothing fits", "option" not in talk([{"type": "match", "value": "PhD", "options": ["Bachelor's Degree"]}])[0])
+fields = [
+    dict(id="s1", label="School", type="text", section="education", index=0),
+    dict(id="s2", label="School", type="text", section="education", index=1),
+    dict(id="s3", label="Start date month", type="select", options=["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"], section="education", index=0),
+    dict(id="s4", label="Start date year", type="text", section="education", index=0),
+    dict(id="s5", label="Where are you currently located?", type="text"),
+]
+a = {x["id"]: x for x in talk([{"type": "fill", "fields": fields}])[0]["answers"]}
+check("first education block gets your school", a["s1"].get("value") == "Northeastern University")
+check("an extra education block is left empty, not guessed", a["s2"]["action"] == "skip")
+check("split start month", a["s3"].get("value") == "September")
+check("split start year", a["s4"].get("value") == "2023")
+check("'Where are you currently located?' from profile", a["s5"].get("value") == "Boston, Massachusetts")
 print("ALL BRIDGE TESTS PASSED")

@@ -27,41 +27,109 @@ public enum FormMatcher {
 
     // MARK: Profile
 
-    private static let rules: [(pattern: String, value: (ResumeProfile) -> String)] = [
-        (#"\b(first|given) name\b|^first$|preferred name"#, { $0.firstName }),
-        (#"\b(last|family) name\b|surname|^last$"#, { $0.lastName }),
-        (#"^(full |legal |your )?name$|^full legal name$"#, { [$0.firstName, $0.lastName].filter { !$0.isEmpty }.joined(separator: " ") }),
-        (#"e ?mail"#, { $0.email }),
-        (#"phone|mobile|telephone|cell"#, { $0.phone }),
-        (#"linkedin"#, { $0.linkedin }),
-        (#"github"#, { $0.github }),
-        (#"portfolio|website|personal (site|url)|^url$"#, { $0.website.isEmpty ? $0.github : $0.website }),
-        (#"address( line)? ?1?$|street"#, { $0.address }),
-        (#"\bcity\b|\btown\b"#, { $0.city }),
-        (#"\bstate\b|province|region"#, { $0.state }),
-        (#"\bzip\b|postal"#, { $0.zip }),
-        (#"country"#, { $0.country }),
-        (#"^(current )?location$|where are you (based|located)|city and state"#, { [$0.city, $0.state].filter { !$0.isEmpty }.joined(separator: ", ") }),
-        (#"school|university|college|institution"#, { $0.education.first?.school ?? "" }),
-        (#"\bdegree\b"#, { $0.education.first?.degree ?? "" }),
-        (#"\bmajor\b|field of study|discipline|area of study"#, { $0.education.first?.field ?? "" }),
-        (#"\bgpa\b|grade point"#, { $0.education.first?.gpa ?? "" }),
-        (#"graduation|grad (date|year)"#, { $0.education.first?.endDate ?? "" }),
-        (#"(current|most recent|latest) (company|employer)|^(company|employer)( name)?$"#, { $0.experience.first?.company ?? "" }),
-        (#"(current|most recent|latest) (job )?(title|role|position)|^(job )?title$"#, { $0.experience.first?.title ?? "" }),
+    /// What a rule can read: the profile, plus the education/work entry this field belongs to
+    /// (the second "School" on a form is your second school).
+    private struct Ctx { let p: ResumeProfile; let edu: Education?; let exp: Experience? }
+
+    private struct Rule {
+        let pattern: String
+        /// Set for single-value profile fields you can correct by typing a different answer on a form.
+        let key: WritableKeyPath<ResumeProfile, String>?
+        let value: (Ctx) -> String
+    }
+
+    private static let rules: [Rule] = [
+        Rule(pattern: #"\b(first|given) name\b|^first$|preferred name"#, key: \.firstName) { $0.p.firstName },
+        Rule(pattern: #"\b(last|family) name\b|surname|^last$"#, key: \.lastName) { $0.p.lastName },
+        Rule(pattern: #"^(full |legal |your )?name$|^full legal name$"#, key: nil) { [$0.p.firstName, $0.p.lastName].filter { !$0.isEmpty }.joined(separator: " ") },
+        Rule(pattern: #"e ?mail"#, key: \.email) { $0.p.email },
+        Rule(pattern: #"phone|mobile|telephone|cell"#, key: \.phone) { $0.p.phone },
+        Rule(pattern: #"linkedin"#, key: \.linkedin) { $0.p.linkedin },
+        Rule(pattern: #"github"#, key: \.github) { $0.p.github },
+        Rule(pattern: #"portfolio|website|personal (site|url)|^url$"#, key: \.website) { $0.p.website.isEmpty ? $0.p.github : $0.p.website },
+        Rule(pattern: #"address( line)? ?1?$|street"#, key: \.address) { $0.p.address },
+        // Before "city": "Location (City, State)" wants both.
+        Rule(pattern: #"^(current )?location( city( and)? state)?$|where are you (currently )?(based|located|living)|where do you (currently )?(live|reside)|city and state|city state$|^current (residence|location)$|^location city$"#, key: nil) {
+            [$0.p.city, $0.p.state].filter { !$0.isEmpty }.joined(separator: ", ")
+        },
+        Rule(pattern: #"\bcity\b|\btown\b"#, key: \.city) { $0.p.city },
+        Rule(pattern: #"\bstate\b|province|region"#, key: \.state) { $0.p.state },
+        Rule(pattern: #"\bzip\b|postal"#, key: \.zip) { $0.p.zip },
+        Rule(pattern: #"country"#, key: \.country) { $0.p.country },
+        Rule(pattern: #"school|university|college|institution"#, key: nil) { $0.edu?.school ?? "" },
+        Rule(pattern: #"\bdegree\b"#, key: nil) { $0.edu?.degree ?? "" },
+        Rule(pattern: #"\bmajor\b|field of study|discipline|area of study"#, key: nil) { $0.edu?.field ?? "" },
+        Rule(pattern: #"\bgpa\b|grade point"#, key: nil) { $0.edu?.gpa ?? "" },
+        Rule(pattern: #"graduation|grad (date|year)"#, key: nil) { $0.edu?.endDate ?? "" },
+        Rule(pattern: #"(current|most recent|latest) (company|employer)|^(company|employer)( name)?$"#, key: nil) { $0.exp?.company ?? "" },
+        Rule(pattern: #"(current|most recent|latest) (job )?(title|role|position)|^(job |position )?title$|^(role|position)$"#, key: nil) { $0.exp?.title ?? "" },
     ]
 
+    private static func context(_ profile: ResumeProfile, section: String?, index: Int) -> Ctx {
+        let i = max(0, index)
+        let edu = section == "education" ? (i < profile.education.count ? profile.education[i] : nil) : profile.education.first
+        let exp = section == "experience" ? (i < profile.experience.count ? profile.experience[i] : nil) : profile.experience.first
+        return Ctx(p: profile, edu: edu, exp: exp)
+    }
+
+    static let monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+    /// Split date fields ("Start date month", "End year") inside an education or work block.
+    private static func datePart(_ n: String, _ c: Ctx, section: String?) -> String?? {
+        let month = n.range(of: #"\bmonth\b|\bmm\b"#, options: .regularExpression) != nil
+        let year = n.range(of: #"\byear\b|\byyyy\b"#, options: .regularExpression) != nil
+        guard month != year else { return nil }   // neither, or a "month/year" combined field
+        let grad = n.range(of: #"graduat|completion"#, options: .regularExpression) != nil
+        let start = n.range(of: #"\bstart|\bfrom\b|\bbegin"#, options: .regularExpression) != nil
+        let end = grad || n.range(of: #"\bend\b|\bto\b|\buntil\b|finish"#, options: .regularExpression) != nil
+        guard start != end else { return nil }
+        let date: String
+        if grad || section == "education" {
+            guard let e = c.edu else { return .some(nil) }
+            date = start ? e.startDate : e.endDate
+        } else if section == "experience" {
+            guard let x = c.exp else { return .some(nil) }
+            if end && x.current { return .some(nil) }   // a current job has no end date; you tick "I currently work here"
+            date = start ? x.startDate : x.endDate
+        } else {
+            return nil   // "Start month" with no idea which entry it belongs to: not a rule's call
+        }
+        let parts = date.split(separator: "-").map(String.init)
+        guard let y = parts.first, y.count == 4 else { return .some(nil) }
+        if year { return .some(y) }
+        guard parts.count > 1, let m = Int(parts[1]), (1...12).contains(m) else { return .some(nil) }
+        return .some(monthNames[m - 1])
+    }
+
     /// The profile's answer for a short, factual label ("First name", "LinkedIn URL"). Nil for real questions.
-    public static func profileValue(label: String, profile: ResumeProfile) -> String? {
+    /// `section`/`index` say which education or work entry a repeated block belongs to.
+    public static func profileValue(label: String, profile: ResumeProfile, section: String? = nil, index: Int = 0) -> String? {
         let n = normalize(label)
         // Long labels are questions ("Why do you want to work at our company?"), not profile fields.
         guard !n.isEmpty, n.split(separator: " ").count <= 6 else { return nil }
+        let c = context(profile, section: section, index: index)
+        if let part = datePart(n, c, section: section) { return part }
         for rule in rules where n.range(of: rule.pattern, options: .regularExpression) != nil {
-            let v = rule.value(profile).trimmingCharacters(in: .whitespaces)
+            let v = rule.value(c).trimmingCharacters(in: .whitespaces)
             return v.isEmpty ? nil : v
         }
         return nil
     }
+
+    /// The single profile field a label edits ("Phone" -> phone), so a correction you type on a
+    /// form can update your profile. Nil for anything composite or entry-specific.
+    public static func profileKey(label: String) -> WritableKeyPath<ResumeProfile, String>? {
+        let n = normalize(label)
+        guard !n.isEmpty, n.split(separator: " ").count <= 6 else { return nil }
+        guard let rule = rules.first(where: { n.range(of: $0.pattern, options: .regularExpression) != nil }) else { return nil }
+        return rule.key
+    }
+
+    public static let profileKeyNames: [String: WritableKeyPath<ResumeProfile, String>] = [
+        "firstName": \.firstName, "lastName": \.lastName, "email": \.email, "phone": \.phone, "linkedin": \.linkedin,
+        "github": \.github, "website": \.website, "address": \.address, "city": \.city, "state": \.state, "zip": \.zip, "country": \.country,
+    ]
+    public static func keyName(_ k: WritableKeyPath<ResumeProfile, String>) -> String? { profileKeyNames.first { $0.value == k }?.key }
 
     // MARK: Options
 
@@ -95,6 +163,9 @@ public enum FormMatcher {
         ["bachelor s", "bachelors", "bachelor", "bachelor of science", "bachelor of arts", "bs", "ba", "b s", "b a", "bsc", "undergraduate",
          "bachelor s degree", "bachelors degree"],
         ["master s", "masters", "master", "master of science", "ms", "m s", "msc", "master s degree", "masters degree"],
+        ["january", "jan", "01", "1"], ["february", "feb", "02", "2"], ["march", "mar", "03", "3"], ["april", "apr", "04", "4"],
+        ["may", "05", "5"], ["june", "jun", "06", "6"], ["july", "jul", "07", "7"], ["august", "aug", "08", "8"],
+        ["september", "sep", "sept", "09", "9"], ["october", "oct", "10"], ["november", "nov", "11"], ["december", "dec", "12"],
         ["decline to self identify", "prefer not to say", "i don t wish to answer", "decline to answer", "prefer not to disclose",
          "i do not wish to answer", "choose not to disclose", "decline to state", "i prefer not to answer", "prefer not to answer",
          "i do not want to answer", "i don t want to answer", "decline", "i decline to self identify", "do not wish to disclose",

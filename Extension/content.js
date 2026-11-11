@@ -1,6 +1,8 @@
 // Orbit Autofill content script.
-// Finds the form fields on the page, asks the Orbit app what goes in each, fills them, and asks
-// you about anything it doesn't know (then remembers your answer). It never submits a form.
+// Finds the questions on the page (real inputs, custom dropdowns, and button-style choices),
+// asks the Orbit app what goes in each, fills them, checks each one took, and asks you about
+// anything it doesn't know. When you fill or fix something yourself, it remembers that too.
+// It never submits a form.
 (() => {
   if (window.__orbit) { if (window.__orbitForce) window.__orbit.show(true); return; }
 
@@ -9,22 +11,25 @@
       chrome.runtime.sendMessage(msg, (r) => resolve(r || { error: (chrome.runtime.lastError || {}).message || "No reply from Orbit." }));
     } catch (e) { resolve({ error: "Reload the page: the Orbit extension was updated." }); }
   });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------- Reading the form ----------
 
   const SKIP_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "password", "search"]);
   const clean = (s) => (s || "").replace(/\s+/g, " ").replace(/\s*\*\s*$/, "").trim();
+  const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
   const visible = (el) => {
     if (el.type === "file") return true; // upload inputs are usually hidden behind a styled button
-    const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
-    return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none";
+    return shown(el) && cs.visibility !== "hidden" && cs.display !== "none";
   };
+  const ours = (el) => !!el.closest("#orbit-autofill-root");
 
   function textOf(node, exclude) {
     if (!node) return "";
     const copy = node.cloneNode(true);
-    copy.querySelectorAll("input, select, textarea, button, script, style, [role=listbox], [role=option]").forEach((n) => n.remove());
+    copy.querySelectorAll("input, select, textarea, button, [role=button], [role=radio], [role=checkbox], script, style, svg, [role=listbox], [role=option]").forEach((n) => n.remove());
     let t = clean(copy.textContent);
     for (const x of exclude || []) if (x) t = clean(t.replace(x, " "));
     return t;
@@ -33,13 +38,16 @@
   function labelFor(el) {
     if (el.labels && el.labels.length) { const t = textOf(el.labels[0]); if (t) return t; }
     const lb = el.getAttribute("aria-labelledby");
-    if (lb) { const t = clean(lb.split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ")); if (t) return t; }
+    if (lb) {
+      const t = clean(lb.split(/\s+/).filter((id) => id !== el.id).map((id) => (document.getElementById(id) || {}).textContent || "").join(" "));
+      if (t) return t;
+    }
     const al = clean(el.getAttribute("aria-label")); if (al) return al;
     // Walk up a few levels looking for a label-like element that belongs to this field alone.
     let node = el;
     for (let i = 0; i < 4 && node.parentElement; i++) {
       node = node.parentElement;
-      if (node.querySelectorAll("input:not([type=hidden]), select, textarea").length > 1) break;
+      if (node.querySelectorAll("input:not([type=hidden]), select, textarea, button[aria-haspopup=listbox]").length > 1) break;
       const cand = node.querySelector("label, legend, [class*=label i], [class*=question i], h3, h4, h5");
       if (cand && !cand.contains(el)) { const t = textOf(cand); if (t) return t; }
     }
@@ -68,23 +76,165 @@
     return clean((first.name || "").replace(/[_\-\[\]]+/g, " "));
   }
 
-  let fields = new Map(); // id -> { els, type, label, options, optionEls }
+  // Which education/work entry a field belongs to, so the second "School" gets your second school.
+  function sectionOf(el) {
+    let n = el;
+    for (let i = 0; i < 9 && n && n !== document.body; i++, n = n.parentElement) {
+      const s = ((n.id || "") + " " + (typeof n.className === "string" ? n.className : "") + " " +
+                 (n.getAttribute("data-automation-id") || "") + " " + (n.getAttribute("name") || "")).toLowerCase();
+      // Only a small block counts; a page-wide class like "candidate-experience" says nothing.
+      const small = () => n.querySelectorAll("input:not([type=hidden]), select, textarea").length <= 14;
+      if (/educat|school/.test(s) && small()) return "education";
+      if (/employ|experience|work-?hist|workhist|job-?hist/.test(s) && small()) return "experience";
+      // A heading just above this block ("Education", "Work experience").
+      let sib = n.previousElementSibling;
+      for (let k = 0; k < 3 && sib; k++, sib = sib.previousElementSibling) {
+        const t = clean(sib.textContent);
+        if (t.length > 40) break;
+        if (/^education\b/i.test(t)) return "education";
+        if (/^(work |professional )?(experience|employment)( history)?\b/i.test(t)) return "experience";
+      }
+    }
+    return undefined;
+  }
+
+  // ---------- Button-style choices (Yes/No toggles, option cards, chips) ----------
+
+  const BTN_SEL = 'button, [role=button], [role=radio], [role=checkbox], [role=switch], [aria-pressed]';
+  // Buttons that do things rather than answer something.
+  const ACTION_TEXT = /^(submit|apply|next|back|previous|continue|save|cancel|upload|attach|remove|delete|clear|add|edit|enter manually|locate me|sign in|log in|sign up|close|done|review|download|select files?|choose files?|browse|dropbox|google drive|paste|autofill|reset|search|skip|share|print|accept( all)?( cookies)?|reject( all)?|allow( all)?|deny|got it|dismiss|manage)\b/i;
+  const NOT_HERE = "nav, header, footer, [role=menu], [role=listbox], [role=toolbar], [role=tablist], [class*=cookie i], [id*=cookie i], [class*=consent i], [id*=consent i], [id*=onetrust i], [class*=toolbar i], [class*=pagination i], [class*=datepicker i], [class*=calendar i]";
+  const ON_CLASS = /(^|[\s_-])(selected|active|checked|pressed|is-?on|chosen)([\s_-]|$)/i;
+
+  function attrOn(b) {
+    for (const a of ["aria-pressed", "aria-checked", "aria-selected"]) if (b.getAttribute(a) === "true") return true;
+    const ds = [b.getAttribute("data-state"), b.getAttribute("data-selected"), b.getAttribute("data-active"), b.getAttribute("data-checked")].join(" ");
+    if (/\b(on|checked|active|selected|true)\b/i.test(ds)) return true;
+    const cls = typeof b.className === "string" ? b.className : "";
+    return ON_CLASS.test(cls);
+  }
+  const look = (b) => { const cs = getComputedStyle(b); return [cs.backgroundColor, cs.color, cs.borderColor, cs.fontWeight].join("|"); };
+
+  // How each button looked when Orbit first saw it (normally: nothing selected yet).
+  const firstLook = new WeakMap();
+  const noteLook = (b) => { if (!firstLook.has(b)) firstLook.set(b, look(b)); };
+
+  // Which buttons of a group are selected. Uses what the page says (aria/data/class) and, if it says
+  // nothing, which button now looks different from how it first looked.
+  function buttonStates(f) {
+    refreshButtons(f);
+    const on = f.els.map(attrOn);
+    if (on.some(Boolean)) return on;
+    const changed = f.els.map((b) => firstLook.has(b) && firstLook.get(b) !== look(b));
+    const n = changed.filter(Boolean).length;
+    if (n && (f.multi || n === 1) && n < f.els.length) return changed;
+    // Several buttons: the single one styled unlike all the others.
+    if (f.els.length >= 3) {
+      const looks = f.els.map(look);
+      return looks.map((l) => looks.filter((x) => x === l).length === 1 && new Set(looks).size === 2);
+    }
+    return on;
+  }
+
+  // React and friends sometimes replace the buttons after a click; find them again by their text.
+  function refreshButtons(f) {
+    if (!f.buttons || f.els.every((b) => b.isConnected) || !f.container.isConnected) return;
+    const now = [...f.container.querySelectorAll(BTN_SEL)];
+    f.els = f.options.map((o) => now.find((b) => same(b.textContent, o)) || f.els[0]);
+  }
+
+  function realClick(el) {
+    const o = { bubbles: true, cancelable: true, composed: true, button: 0, view: window };
+    try { el.dispatchEvent(new PointerEvent("pointerdown", o)); } catch (e) {}
+    el.dispatchEvent(new MouseEvent("mousedown", o));
+    try { el.dispatchEvent(new PointerEvent("pointerup", o)); } catch (e) {}
+    el.dispatchEvent(new MouseEvent("mouseup", o));
+    el.click();
+  }
+
+  function questionFor(container, optionLabels, members) {
+    const lb = container.getAttribute("aria-labelledby");
+    const t0 = clean(container.getAttribute("aria-label")) || (lb && clean(lb.split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ")));
+    if (t0) return t0;
+    const fs = container.closest("fieldset");
+    if (fs && fs.querySelector("legend")) { const t = textOf(fs.querySelector("legend")); if (t) return t; }
+    let node = container;
+    for (let i = 0; i < 5 && node && node !== document.body; i++) {
+      const t = textOf(node, optionLabels);
+      if (t) return t.slice(0, 300);
+      const up = node.parentElement;
+      if (!up) break;
+      // Stop before climbing into a block that holds other questions.
+      const others = [...up.querySelectorAll("input:not([type=hidden]), select, textarea, " + BTN_SEL)]
+        .filter((x) => !members.includes(x) && !members.some((m) => m.contains(x)) && shown(x) && (clean(x.textContent) || x.matches("input, select, textarea")));
+      if (others.length) {
+        const prev = node.previousElementSibling; const pt = prev && textOf(prev);
+        return pt ? pt.slice(0, 300) : "";
+      }
+      node = up;
+    }
+    return "";
+  }
+
+  function buttonGroups(taken) {
+    const parents = new Map();
+    for (const b of document.querySelectorAll(BTN_SEL)) {
+      if (ours(b) || b.matches("input, select, textarea, [role=option], [role=menuitem], [role=tab]")) continue;
+      if (b.type === "submit" || b.disabled || b.getAttribute("aria-disabled") === "true" || b.getAttribute("aria-haspopup")) continue;
+      if (!visible(b) || b.closest(NOT_HERE) || b.querySelector("input, select, textarea") || taken.some((c) => c && c.contains(b))) continue;
+      const t = clean(b.textContent);
+      if (!t || t.length > 90 || ACTION_TEXT.test(t)) continue;
+      const p = b.closest("[role=radiogroup], [role=group]") || b.parentElement;
+      if (!parents.has(p)) parents.set(p, []);
+      parents.get(p).push(b);
+    }
+    const out = [];
+    for (const [p, bs] of parents) {
+      // Some sites wrap each button in its own div: treat siblings' wrappers as one group.
+      if (bs.length < 2 || bs.length > 12) continue;
+      const options = bs.map((b) => clean(b.textContent));
+      if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) continue;
+      const label = questionFor(p, options, bs);
+      if (!label || /cookie|consent|privacy preferences|tracking/i.test(label)) continue;
+      const multi = bs.some((b) => b.getAttribute("role") === "checkbox") || /all that apply|select all|one or more|select any/i.test(label);
+      bs.forEach(noteLook);
+      const f = { els: bs, type: multi ? "checkbox" : "radio", buttons: true, multi, container: p, markEl: p, label, options,
+                  required: !!p.closest("[aria-required=true]") || /\*/.test((p.parentElement || p).textContent.slice(0, 400)) };
+      out.push(f);
+    }
+    // Wrapped buttons (<div><button>Yes</button></div><div><button>No</button></div>): one button per parent.
+    const singles = [...parents].filter(([, bs]) => bs.length === 1).map(([p, bs]) => [p.parentElement, bs[0]]);
+    const byGrand = new Map();
+    for (const [g, b] of singles) { if (!g) continue; if (!byGrand.has(g)) byGrand.set(g, []); byGrand.get(g).push(b); }
+    for (const [g, bs] of byGrand) {
+      if (bs.length < 2 || bs.length > 12 || bs.some((b) => out.some((f) => f.els.includes(b)))) continue;
+      const options = bs.map((b) => clean(b.textContent));
+      if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) continue;
+      const label = questionFor(g, options, bs);
+      if (!label || /cookie|consent|privacy preferences|tracking/i.test(label)) continue;
+      const multi = /all that apply|select all|one or more|select any/i.test(label);
+      bs.forEach(noteLook);
+      out.push({ els: bs, type: multi ? "checkbox" : "radio", buttons: true, multi, container: g, markEl: g, label, options, required: false });
+    }
+    return out;
+  }
+
+  let fields = new Map(); // id -> { els, type, label, options, ... }
 
   function collect() {
     fields = new Map();
+    const list = [];
     const groups = new Map();
     let n = 0;
     for (const el of document.querySelectorAll("input, textarea, select")) {
       const type = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : (el.type || "text").toLowerCase();
-      if (SKIP_TYPES.has(type) || el.disabled || el.readOnly || !visible(el)) continue;
-      if (el.closest("#orbit-autofill-root")) continue;
+      if (SKIP_TYPES.has(type) || el.disabled || el.readOnly || !visible(el) || ours(el)) continue;
       if (type === "radio" || type === "checkbox") {
         const key = type + ":" + (el.name || "solo" + n++) + ":" + ((el.form && [...document.forms].indexOf(el.form)) || 0);
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(el);
         continue;
       }
-      const id = "f" + fields.size;
       const f = { els: [el], type, label: labelFor(el), options: [], required: el.required || el.getAttribute("aria-required") === "true" };
       // Format hints the form shows ("MM/DD/YYYY", helper text under the field).
       const help = (el.getAttribute("aria-describedby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ");
@@ -95,19 +245,36 @@
       if (type !== "select" && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.closest('[class*="select__control"]'))) {
         f.combo = true;
         f.control = el.closest('[class*="select__control"], [class*="-control"]') || el.parentElement;
+        f.markEl = f.control;
       }
       if (el.maxLength > 0) f.maxLength = el.maxLength;
-      fields.set(id, f);
+      list.push(f);
+    }
+    // Workday-style dropdowns: a button that opens a list.
+    for (const b of document.querySelectorAll("button[aria-haspopup=listbox], [role=combobox]:not(input)")) {
+      if (ours(b) || !visible(b) || b.disabled || b.querySelector("input") || list.some((f) => f.els[0] === b || (f.control && f.control.contains(b)))) continue;
+      list.push({ els: [b], type: "text", combo: true, btnCombo: true, control: b, markEl: b, label: labelFor(b), options: [],
+                  required: b.getAttribute("aria-required") === "true" });
     }
     for (const inputs of groups.values()) {
       const type = inputs[0].type;
       const optionLabels = inputs.map((i) => labelFor(i));
-      const id = "f" + fields.size;
-      if (inputs.length === 1 && type === "checkbox") {
-        fields.set(id, { els: inputs, type, label: optionLabels[0], options: [], required: inputs[0].required });
-      } else {
-        fields.set(id, { els: inputs, type, label: groupLabel(inputs, optionLabels), options: optionLabels, required: inputs.some((i) => i.required) });
+      if (inputs.length === 1 && type === "checkbox") list.push({ els: inputs, type, label: optionLabels[0], options: [], required: inputs[0].required });
+      else list.push({ els: inputs, type, label: groupLabel(inputs, optionLabels), options: optionLabels, required: inputs.some((i) => i.required) });
+    }
+    const taken = list.map((f) => f.control || null).concat(list.filter((f) => f.type === "radio" || f.type === "checkbox").map((f) => f.els[0].closest("fieldset")));
+    list.push(...buttonGroups(taken));
+    // Document order, so repeated blocks count up correctly and the panel reads top to bottom.
+    list.sort((a, b) => (a.els[0].compareDocumentPosition(b.els[0]) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    const seenInSection = {};
+    for (const f of list) {
+      f.section = sectionOf(f.els[0]);
+      if (f.section) {
+        const k = f.section + ":" + f.label.toLowerCase();
+        f.index = seenInSection[k] || 0;
+        seenInSection[k] = f.index + 1;
       }
+      fields.set("f" + fields.size, f);
     }
     return fields;
   }
@@ -128,42 +295,71 @@
 
   const key = (el, k, code) => el.dispatchEvent(new KeyboardEvent("keydown", { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true }));
   const press = (el) => ["mousedown", "mouseup", "click"].forEach((t) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, button: 0 })));
-  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
+  const JUNK_OPTION = /^(no options?|no results?( found)?|no matches( found)?|loading\W*|searching\W*|type to search.*|start typing.*|please enter.*|enter \d+ or more.*)$/i;
 
   function menuOptions(el) {
     const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
     const scope = (id && document.getElementById(id)) || document;
-    return [...scope.querySelectorAll('[role=option], [class*="select__option"]')].filter(shown);
+    return [...scope.querySelectorAll('[role=option], [class*="select__option"]')].filter((o) => shown(o) && !ours(o) && !JUNK_OPTION.test(clean(o.textContent)));
+  }
+  const optionList = (opts) => [...new Set(opts.map((o) => clean(o.textContent)).filter(Boolean))].slice(0, 300);
+
+  // Options that load from a server show up a moment later; wait until the list stops changing.
+  async function settledOptions(el, ms) {
+    const end = Date.now() + ms;
+    let last = "", opts = [];
+    while (Date.now() < end) {
+      opts = menuOptions(el);
+      const sig = opts.map((o) => o.textContent).join("\n");
+      if (opts.length && sig === last) return opts;
+      last = sig;
+      await sleep(180);
+    }
+    return opts;
   }
 
-  async function openMenu(f) {
+  async function openMenu(f, wait) {
     const el = f.els[0];
+    if (f.btnCombo) {
+      if (!menuOptions(el).length) realClick(el);
+      return settledOptions(el, wait || 900);
+    }
     el.focus();
     let opts = menuOptions(el);
     if (!opts.length) { (f.control || el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); await sleep(140); opts = menuOptions(el); }
     if (!opts.length) { key(el, "ArrowDown", 40); await sleep(160); opts = menuOptions(el); }
+    if (wait) opts = await settledOptions(el, wait);
     return opts;
   }
 
   async function closeMenu(f) {
     const el = f.els[0];
-    if (menuOptions(el).length) key(el, "Escape", 27);
+    if (f.btnCombo) {
+      if (menuOptions(el).length) key(document.activeElement || el, "Escape", 27);
+      await sleep(60);
+      if (menuOptions(el).length) realClick(el); // the button toggles its list
+    } else {
+      key(el, "Escape", 27); // also closes a menu showing only "No options"
+    }
     el.blur();
     await sleep(40);
   }
 
   // Open each custom dropdown once to learn its options, so answers can be matched to real choices.
-  async function probeCombos() {
-    for (const f of fields.values()) {
+  async function probeCombos(list) {
+    for (const f of list) {
       if (!f.combo) continue;
-      const opts = await openMenu(f);
-      f.options = [...new Set(opts.map((o) => clean(o.textContent)).filter(Boolean))].slice(0, 300);
+      const opts = await openMenu(f, 700);
+      f.options = optionList(opts);
       f.multi = /all that apply|select all|one or more/i.test(f.label) || !!(f.control && f.control.querySelector('[class*="multi"]'));
+      // Search-as-you-type: nothing until you type. Remember that so we search instead of guessing.
+      f.searchable = !f.btnCombo && !f.options.length;
       await closeMenu(f);
     }
   }
 
   function comboValue(f) {
+    if (f.btnCombo) { const t = clean(f.els[0].textContent); return /^(select|choose|--)/i.test(t) ? "" : t; }
     const c = f.control || f.els[0].parentElement;
     const many = [...c.querySelectorAll('[class*="multi-value__label"], [class*="multiValue"] [class*="abel"]')].map((n) => clean(n.textContent));
     if (many.length) return many.join(" | ");
@@ -171,35 +367,101 @@
     return one ? clean(one.textContent) : "";
   }
 
+  // Matching an answer to search results: "Boston, Massachusetts" should pick "Boston, MA, USA"
+  // but never "Boston, Lincolnshire, UK".
+  const STATES = { alabama: "al", alaska: "ak", arizona: "az", arkansas: "ar", california: "ca", colorado: "co", connecticut: "ct", delaware: "de",
+    "district of columbia": "dc", florida: "fl", georgia: "ga", hawaii: "hi", idaho: "id", illinois: "il", indiana: "in", iowa: "ia", kansas: "ks",
+    kentucky: "ky", louisiana: "la", maine: "me", maryland: "md", massachusetts: "ma", michigan: "mi", minnesota: "mn", mississippi: "ms",
+    missouri: "mo", montana: "mt", nebraska: "ne", nevada: "nv", "new hampshire": "nh", "new jersey": "nj", "new mexico": "nm", "new york": "ny",
+    "north carolina": "nc", "north dakota": "nd", ohio: "oh", oklahoma: "ok", oregon: "or", pennsylvania: "pa", "rhode island": "ri",
+    "south carolina": "sc", "south dakota": "sd", tennessee: "tn", texas: "tx", utah: "ut", vermont: "vt", virginia: "va", washington: "wa",
+    "west virginia": "wv", wisconsin: "wi", wyoming: "wy" };
+  const STOP = new Set(["the", "of", "and", "at", "in", "a", "an"]);
+  function canon(s) {
+    let t = " " + clean(s).toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+    t = t.replace(/ united states of america | united states | usa | u s a | u s /g, " us ");
+    for (const [name, ab] of Object.entries(STATES)) t = t.split(" " + name + " ").join(" " + ab + " ");
+    return t.trim().split(" ").filter((w) => w && !STOP.has(w));
+  }
+  function pickOption(opts, want) {
+    const exact = opts.find((o) => same(o.textContent, want));
+    if (exact) return exact;
+    const w = canon(want);
+    if (!w.length) return null;
+    const scored = opts.map((o) => { const t = new Set(canon(o.textContent)); return [o, w.filter((x) => t.has(x)).length / w.length, t.has(w[0])]; })
+      .filter(([, s, first]) => s > 0 && first);
+    if (!scored.length) return null;
+    const best = Math.max(...scored.map((x) => x[1]));
+    const top = scored.filter((x) => x[1] === best);
+    // Every word of your answer is in the option: equivalent results, take the first (most relevant).
+    if (best === 1) return top[0][0];
+    return top.length === 1 && best >= 0.5 ? top[0][0] : null;
+  }
+  function searchTerms(value) {
+    const v = clean(value), words = v.split(" ");
+    return [...new Set([v, v.split(",")[0].trim(), words.slice(0, 2).join(" "), words[0].length >= 4 ? words[0] : ""].filter(Boolean))];
+  }
+
   async function setCombo(f, value) {
     const el = f.els[0];
     const wanted = f.multi ? value.split("|").map(clean).filter(Boolean) : [clean(value)];
     let picked = 0;
     for (const w of wanted) {
-      let opts = await openMenu(f);
-      let pick = opts.find((o) => same(o.textContent, w));
-      if (!pick && opts.length) { // close wording: "Asian" vs "Asian (Not Hispanic or Latino)", but only if unambiguous
-        const lw = w.toLowerCase();
-        const near = opts.filter((o) => { const t = clean(o.textContent).toLowerCase(); return t.startsWith(lw + " ") || t.startsWith(lw + ",") || lw.startsWith(t + " "); });
-        if (near.length === 1) pick = near[0];
+      let pick = null;
+      let opts = await openMenu(f, f.options.length ? 0 : 500);
+      if (opts.length) pick = pickOption(opts, w);
+      if (!pick && opts.length && !f.searchable) {
+        const r = await send({ type: "match", value: w, options: optionList(opts) });
+        if (r.option) pick = opts.find((o) => same(o.textContent, r.option));
       }
-      if (!pick) { // search-as-you-type dropdowns (schools, locations) only list options after typing
-        setNative(el, w, true);
-        await sleep(600);
-        opts = menuOptions(el);
-        pick = opts.find((o) => same(o.textContent, w)) || opts.find((o) => clean(o.textContent).toLowerCase().includes(w.toLowerCase()));
+      // Search-as-you-type dropdowns (schools, locations) only list options after typing.
+      if (!pick && !f.btnCombo) {
+        for (const term of searchTerms(w)) {
+          setNative(el, term, true);
+          await sleep(250);
+          opts = await settledOptions(el, 3000);
+          if (!opts.length) continue;
+          pick = pickOption(opts, w);
+          if (!pick) {
+            const r = await send({ type: "match", value: w, options: optionList(opts) });
+            if (r.option) pick = opts.find((o) => same(o.textContent, r.option));
+          }
+          if (pick) break;
+          f.lastResults = optionList(opts);
+        }
       }
-      if (pick) { press(pick); picked++; await sleep(120); } else { setNative(el, "", true); await closeMenu(f); }
+      if (pick) { press(pick); picked++; await sleep(160); }
+      else if (!f.btnCombo) { setNative(el, "", true); }
+      await closeMenu(f);
     }
-    await closeMenu(f);
+    await sleep(80);
     // Only claim success if the dropdown now really shows a selection.
     return picked > 0 && comboValue(f) !== "";
   }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const same = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
+
+  async function setButtons(f, value) {
+    const wanted = f.multi ? value.split("|").map(clean).filter(Boolean) : [clean(value)];
+    let ok = 0;
+    for (const w of wanted) {
+      const i = f.options.findIndex((o) => same(o, w));
+      if (i < 0) continue;
+      if (buttonStates(f)[i]) { ok++; continue; }
+      realClick(f.els[i]);
+      f.els[i].blur();
+      await sleep(180);
+      if (buttonStates(f)[i]) { ok++; continue; }
+      // One more try for buttons that react to the click on an inner element.
+      const inner = f.els[i].querySelector("span, div") || f.els[i];
+      realClick(inner);
+      await sleep(250);
+      if (buttonStates(f)[i]) ok++;
+    }
+    return ok > 0;
+  }
 
   async function setValue(f, value) {
     const el = f.els[0];
+    if (f.buttons) return setButtons(f, value);
     if (f.combo) return setCombo(f, value);
     if (f.type === "select") {
       const opt = [...el.options].find((o) => same(o.textContent, value));
@@ -211,7 +473,7 @@
       const i = f.options.findIndex((o) => same(o, value));
       if (i < 0) return false;
       if (!f.els[i].checked) f.els[i].click();
-      return true;
+      return f.els[i].checked;
     }
     if (f.type === "checkbox") {
       if (!f.options.length) { // lone checkbox
@@ -227,7 +489,7 @@
     if (f.type === "date" && /^\d{4}-\d{2}$/.test(value)) value += "-01";
     if (f.type === "month" && /^\d{4}-\d{2}-\d{2}$/.test(value)) value = value.slice(0, 7);
     setNative(el, value);
-    return true;
+    return el.value !== "";
   }
 
   async function attachResume(f) {
@@ -245,19 +507,23 @@
 
   function currentValue(f) {
     const el = f.els[0];
+    if (f.buttons) { const s = buttonStates(f); return f.options.filter((_, i) => s[i]).join(" | "); }
     if (f.combo) return comboValue(f);
-    if (f.type === "select") return el.selectedIndex >= 0 ? clean(el.options[el.selectedIndex].textContent) : "";
+    if (f.type === "select") return el.selectedIndex >= 0 && el.value !== "" ? clean(el.options[el.selectedIndex].textContent) : "";
     if (f.type === "radio") { const i = f.els.findIndex((e) => e.checked); return i < 0 ? "" : f.options[i]; }
     if (f.type === "checkbox") return f.options.length ? f.options.filter((_, i) => f.els[i].checked).join(" | ") : (el.checked ? "Yes" : "");
+    if (f.type === "file") return el.files && el.files.length ? el.files[0].name : "";
     return el.value || "";
   }
 
-  const mark = (f, color, title) => f.els.forEach((e) => {
-    const target = f.combo && f.control ? f.control
-      : (e.type === "radio" || e.type === "checkbox") ? (e.closest("label") || e.parentElement || e) : e;
-    target.style.outline = "2px solid " + color; target.style.outlineOffset = "2px";
-    if (title) target.title = title;
-  });
+  const mark = (f, color, title) => {
+    const targets = f.markEl ? [f.markEl] : f.els.map((e) => (e.type === "radio" || e.type === "checkbox") ? (e.closest("label") || e.parentElement || e) : e);
+    for (const t of targets) {
+      t.style.outline = "2px solid " + color; t.style.outlineOffset = "2px";
+      if (title) t.title = title;
+    }
+  };
+  const GREEN = "#4dc76b", YELLOW = "#ffd166", ORANGE = "#ffb86b";
 
   // ---------- Panel ----------
 
@@ -265,6 +531,7 @@
   host.id = "orbit-autofill-root";
   host.style.cssText = "all:initial;position:fixed;right:18px;bottom:18px;z-index:2147483647;";
   const root = host.attachShadow({ mode: "closed" });
+  const LOGO = `<svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.4" fill="#121214"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#b3f273" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2" fill="#b3f273"/></g></svg>`;
   root.innerHTML = `
     <style>
       * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
@@ -281,26 +548,34 @@
       button.ghost { border:0; background:#ffffff1c; color:#fff; border-radius:999px; padding:8px 10px;
                      font-size:12px; font-weight:600; cursor:pointer; flex:1; }
       button:disabled { opacity:.5; cursor:default; }
-      .status { color:#ffffffa6; margin:10px 0 4px; line-height:1.45; } .err { color:#ffbd52; }
+      .status { color:#ffffffa6; margin:10px 0 4px; line-height:1.45; white-space:pre-line; } .err { color:#ffbd52; }
       .q { margin-top:10px; background:#ffffff0f; border-radius:14px; padding:10px; }
       .q label { display:block; color:#fff; font-weight:600; margin-bottom:6px; line-height:1.35; }
+      .q .req { color:#ffb86b; font-weight:700; margin-left:4px; }
+      .q .hint { color:#ffffff80; font-size:11px; margin-top:5px; }
       .q input, .q select, .q textarea { width:100%; background:#ffffff1c; color:#fff; border:0; border-radius:10px;
                     padding:7px 8px; font-size:13px; } .q select option { color:#000; }
+      .chips { display:flex; flex-wrap:wrap; gap:6px; }
+      .chips button { border:1px solid #ffffff2a; background:#ffffff12; color:#fff; border-radius:999px; padding:6px 11px; font-size:12px; cursor:pointer; }
+      .chips button.on { background:#b3f273; color:#0f140d; border-color:#b3f273; font-weight:700; }
+      .learned { margin-top:10px; background:#b3f2731a; border:1px solid #b3f27355; border-radius:12px; padding:8px 10px; color:#dff7c4; font-size:12px;
+                 display:flex; gap:8px; align-items:center; } .learned span { flex:1; } .learned a { color:#b3f273; cursor:pointer; font-weight:700; }
       .row { display:flex; gap:8px; margin-top:10px; } .legend { color:#ffffff80; font-size:11px; margin-top:10px; line-height:1.5; }
       b.g { color:#8ee05a; } b.y { color:#ffd166; } b.o { color:#ffb86b; }
     </style>
-    <div class="pill" id="pill"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="#121214"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#b3f273" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2" fill="#b3f273"/></g></svg>Orbit autofill</div>
+    <div class="pill" id="pill">${LOGO}Orbit autofill</div>
     <div class="card" id="card" hidden>
-      <div class="head"><svg class="dot" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="og2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffa84d"/><stop offset=".36" stop-color="#f56b8c"/><stop offset=".7" stop-color="#8f6bff"/><stop offset="1" stop-color="#458fff"/></linearGradient></defs><rect width="24" height="24" rx="5.4" fill="#121214"/><g transform="rotate(-25 12 12)" fill="#fff"><circle cx="12" cy="12" r="4.6"/><ellipse cx="12" cy="12" rx="9.4" ry="2.2" fill="none" stroke="#b3f273" stroke-width="1.3"/><circle cx="15.5" cy="5" r="1.2" fill="#b3f273"/></g></svg><span>Orbit</span><div class="x" id="close">✕</div></div>
+      <div class="head">${LOGO}<span>Orbit</span><div class="x" id="close">✕</div></div>
       <button class="main" id="go">Autofill this page</button>
       <div class="status" id="status"></div>
       <div id="asks"></div>
+      <div class="learned" id="learned" hidden><span id="learnedText"></span><a id="undo">Undo</a></div>
       <div class="row" id="actions" hidden>
         <button class="ghost" id="save">Remember my answers</button>
         <button class="ghost" id="applied">Mark as applied</button>
       </div>
       <div class="legend" id="legend" hidden><b class="g">Green</b> filled · <b class="y">yellow</b> AI draft, read before sending ·
-        <b class="o">orange</b> needs you. Orbit never clicks Submit.</div>
+        <b class="o">orange</b> needs you. Anything you fill in yourself, Orbit remembers. It never clicks Submit.</div>
     </div>`;
   const $ = (id) => root.getElementById(id);
   const status = (t, err) => { $("status").textContent = t; $("status").className = "status" + (err ? " err" : ""); };
@@ -322,77 +597,222 @@
     };
   };
 
-  async function autofill() {
-    $("go").disabled = true; $("asks").innerHTML = "";
-    status("Reading the form…");
-    collect();
-    await probeCombos();
-    // A custom dropdown with known options is a choice question: one answer, or several for "all that apply".
-    const kind = (f) => (f.combo && f.options.length ? (f.multi ? "checkbox" : "select") : f.type);
-    const payload = [...fields].map(([id, f]) => ({ id, label: f.label, type: kind(f), options: f.options, required: f.required, maxLength: f.maxLength, placeholder: f.placeholder || undefined }));
-    if (!payload.length) { status("No form fields found on this page.", true); $("go").disabled = false; return; }
-    status(`Filling ${payload.length} fields… (AI answers can take a few seconds)`);
-    const r = await send({ type: "fill", fields: payload, job: jobInfo() });
-    $("go").disabled = false;
-    if (r.error || !r.answers) { status(r.error || "Orbit didn't answer.", true); return; }
+  // ---------- Filling ----------
 
-    let filled = 0, drafts = 0; const asks = []; let note = "";
+  // A custom dropdown with known options is a choice question: one answer, or several for "all that apply".
+  const kind = (f) => (f.combo && f.options.length ? (f.multi ? "checkbox" : "select") : f.type);
+  let busy = false;
+
+  async function fillRound(list) {
+    await probeCombos(list);
+    const ids = new Map(list.map((f, i) => ["f" + i, f]));
+    const payload = [...ids].map(([id, f]) => ({ id, label: f.label, type: kind(f), options: f.options, required: f.required, maxLength: f.maxLength,
+      placeholder: f.placeholder || undefined, section: f.section, index: f.index }));
+    const res = { filled: 0, drafts: 0, asks: [], note: "", done: [] };
+    if (!payload.length) return res;
+    const r = await send({ type: "fill", fields: payload, job: jobInfo() });
+    if (r.error || !r.answers) { res.error = r.error || "Orbit didn't answer."; return res; }
     for (const a of r.answers) {
-      const f = fields.get(a.id); if (!f) continue;
-      if (a.action === "file") { if (await attachResume(f)) { filled++; mark(f, "#4dc76b"); } continue; }
-      if (a.action === "ask") { asks.push([a, f]); mark(f, "#ffb86b", "Orbit needs your answer"); if (a.note) note = a.note; continue; }
+      const f = ids.get(a.id); if (!f) continue;
+      if (a.action === "file") { if (await attachResume(f)) { res.filled++; mark(f, GREEN); } continue; }
+      if (a.action === "ask") { res.asks.push([a, f]); mark(f, ORANGE, "Orbit needs your answer"); if (a.note) res.note = a.note; continue; }
       if (a.action !== "fill") continue;
-      if (currentValue(f) && !same(currentValue(f), a.value) && f.type !== "select") continue; // don't overwrite what you chose
-      if (await setValue(f, a.value)) {
-        filled++;
-        if (a.draft) { drafts++; mark(f, "#ffd166", "AI draft from Orbit: review before submitting"); } else mark(f, "#4dc76b");
-      } else { asks.push([{ ...a, ask: f.label }, f]); mark(f, "#ffb86b", "Orbit needs your answer"); }
+      const now = currentValue(f);
+      if (now && !same(now, a.value) && f.type !== "select") continue; // don't overwrite what you chose
+      if (now && same(now, a.value)) { res.filled++; mark(f, GREEN); continue; }
+      let ok = await setValue(f, a.value);
+      if (!ok) { await sleep(300); ok = await setValue(f, a.value); } // one retry: some forms ignore the first event
+      if (ok) {
+        res.filled++; res.done.push([a, f]);
+        if (a.draft) { res.drafts++; mark(f, YELLOW, "AI draft from Orbit: review before submitting"); } else mark(f, GREEN);
+      } else {
+        res.asks.push([{ ...a, ask: f.label, guess: a.value }, f]);
+        mark(f, ORANGE, "Orbit couldn't set this: pick it here or on the form");
+      }
     }
-    status(`Filled ${filled}` + (drafts ? ` · ${drafts} AI draft${drafts > 1 ? "s" : ""} to review` : "") +
-           (asks.length ? ` · ${asks.length} need you` : "") + (note ? `\n${note}` : ""));
-    $("actions").hidden = false; $("legend").hidden = false;
-    renderAsks(asks);
+    return res;
   }
+
+  async function autofill() {
+    if (busy) return;
+    busy = true;
+    $("go").disabled = true; $("asks").innerHTML = ""; $("learned").hidden = true;
+    status("Reading the form…");
+    try {
+      collect();
+      const first = [...fields.values()];
+      if (!first.length) { status("No form fields found on this page.", true); return; }
+      status(`Filling ${first.length} fields… (AI answers can take a few seconds)`);
+      const total = await fillRound(first);
+      if (total.error) { status(total.error, true); return; }
+
+      // Answers can reveal follow-up questions ("If yes, which visa?"). Fill those too, twice at most.
+      for (let pass = 0; pass < 2; pass++) {
+        await sleep(600);
+        const known = new Set([...first, ...total.asks.map((x) => x[1])].flatMap((f) => f.els));
+        collect();
+        const fresh = [...fields.values()].filter((f) => !f.els.some((e) => known.has(e)) && !currentValue(f));
+        if (!fresh.length) break;
+        status(`Filling ${fresh.length} follow-up question${fresh.length > 1 ? "s" : ""}…`);
+        first.push(...fresh);
+        const more = await fillRound(fresh);
+        if (more.error) break;
+        total.filled += more.filled; total.drafts += more.drafts; total.asks.push(...more.asks); total.done.push(...more.done);
+        if (more.note) total.note = more.note;
+      }
+
+      // Check everything Orbit filled is still there (some forms reset fields when others change).
+      await sleep(400);
+      for (const [a, f] of total.done) {
+        if (currentValue(f)) continue;
+        if (await setValue(f, a.value) && currentValue(f)) continue;
+        total.filled--;
+        total.asks.push([{ ...a, ask: f.label, guess: a.value }, f]);
+        mark(f, ORANGE, "This didn't stick: pick it here or on the form");
+      }
+
+      status(`Filled ${total.filled}` + (total.drafts ? ` · ${total.drafts} AI draft${total.drafts > 1 ? "s" : ""} to review` : "") +
+             (total.asks.length ? ` · ${total.asks.length} need you` : "") + (total.note ? `\n${total.note}` : ""));
+      $("actions").hidden = false; $("legend").hidden = false;
+      renderAsks(total.asks);
+    } finally {
+      snapshot();
+      learning = true;
+      busy = false;
+      $("go").disabled = false;
+    }
+  }
+
+  // ---------- "Needs you" ----------
 
   function renderAsks(asks) {
     const box = $("asks"); box.innerHTML = "";
     if (!asks.length) return;
+    // Required questions first, then in the order they appear on the form.
+    asks.sort((x, y) => (y[1].required ? 1 : 0) - (x[1].required ? 1 : 0));
     const inputs = [];
     for (const [a, f] of asks) {
       const q = document.createElement("div"); q.className = "q";
-      const lab = document.createElement("label"); lab.textContent = a.ask || f.label; q.appendChild(lab);
+      const lab = document.createElement("label"); lab.textContent = a.ask || f.label;
+      if (f.required) { const r = document.createElement("span"); r.className = "req"; r.textContent = "Required"; lab.appendChild(r); }
+      q.appendChild(lab);
+      const options = f.options.length ? f.options : (f.lastResults || []);
+      const guess = a.guess || a.value || "";
       let inp;
-      if (f.options.length && f.type !== "checkbox" && !f.multi) {
+      if (options.length && options.length <= 6 && !f.multi) {
+        // Few choices: tap one (it fills the form right away).
+        inp = document.createElement("div"); inp.className = "chips"; inp.value = "";
+        for (const o of options) {
+          const b = document.createElement("button"); b.textContent = o;
+          if (guess && same(guess, o)) { b.classList.add("on"); inp.value = o; }
+          b.onclick = async () => {
+            inp.querySelectorAll("button").forEach((x) => x.classList.remove("on")); b.classList.add("on"); inp.value = o;
+            await fillOne(f, o, q);
+          };
+          inp.appendChild(b);
+        }
+      } else if (options.length && f.type !== "checkbox" && !f.multi) {
         inp = document.createElement("select");
         inp.appendChild(new Option("Choose…", ""));
-        f.options.forEach((o) => inp.appendChild(new Option(o, o)));
-      } else if (f.type === "textarea") { inp = document.createElement("textarea"); inp.rows = 3; }
-      else { inp = document.createElement("input"); if (f.options.length) { inp.placeholder = "Pick any, separated by |"; inp.title = f.options.join(" | "); } }
-      q.appendChild(inp); box.appendChild(q); inputs.push([inp, f]);
+        options.forEach((o) => inp.appendChild(new Option(o, o, false, !!guess && same(guess, o))));
+        inp.onchange = () => inp.value && fillOne(f, inp.value, q);
+      } else if (f.type === "textarea") { inp = document.createElement("textarea"); inp.rows = 3; inp.value = guess; }
+      else {
+        inp = document.createElement("input"); inp.value = guess;
+        if (options.length) { inp.placeholder = "Pick any, separated by |"; inp.title = options.join(" | "); }
+      }
+      q.appendChild(inp);
+      if (options.length > 6 && f.type !== "checkbox") { const h = document.createElement("div"); h.className = "hint"; h.textContent = `${options.length} choices from the form`; q.appendChild(h); }
+      box.appendChild(q); inputs.push([inp, f, q]);
     }
     const btn = document.createElement("button");
     btn.className = "main"; btn.style.marginTop = "12px"; btn.textContent = "Fill these and remember them";
     btn.onclick = async () => {
-      const items = [];
-      for (const [inp, f] of inputs) {
-        const v = inp.value.trim(); if (!v) continue;
-        if (await setValue(f, v)) { mark(f, "#4dc76b"); items.push({ question: f.label, answer: v, type: f.type }); inp.closest(".q").remove(); }
-      }
-      if (items.length) {
-        const r = await send({ type: "save", items });
-        status(r.error ? r.error : `Saved ${r.saved} answer${r.saved === 1 ? "" : "s"} for next time.`, !!r.error);
+      for (const [inp, f, q] of inputs) {
+        const v = (inp.value || "").trim();
+        if (v && q.isConnected) await fillOne(f, v, q);
       }
       if (!box.querySelector(".q")) btn.remove();
     };
     box.appendChild(btn);
   }
 
-  // Learn from what's on the page. Short answers are reused directly; longer written answers are
-  // kept as material for future drafts (Orbit sorts them by length).
+  async function fillOne(f, v, q) {
+    if (!(await setValue(f, v))) { status(`Couldn't set "${f.label.slice(0, 60)}". Pick it on the form; Orbit will still remember it.`, true); return; }
+    mark(f, GREEN);
+    baseline.set(bkey(f), currentValue(f));
+    const r = await send({ type: "save", items: [{ question: f.label, answer: currentValue(f) || v, type: kind(f), section: f.section, corrected: true }] });
+    if (!r.error) showLearned(r.learned || []);
+    q.remove();
+    const left = $("asks").querySelectorAll(".q").length;
+    status(left ? `${left} still need you.` : "All done. Read it over, then submit when you're ready.");
+    if (!left) $("asks").innerHTML = "";
+  }
+
+  // ---------- Learning from what you fill in yourself ----------
+  // After Orbit fills a page, anything you then type, pick or click is remembered: answers Orbit
+  // didn't know, and corrections to ones it got wrong. Your own edits are real (trusted) browser
+  // events; Orbit's fills aren't, so it never "learns" from itself.
+
+  let learning = false, learnTimer = null, lastLearned = [];
+  // Keyed by question, not element: many forms rebuild their buttons on every click.
+  const baseline = new Map();
+  const bkey = (f) => [f.label, f.section || "", f.index || 0, f.type].join("|");
+  function snapshot() { for (const f of fields.values()) baseline.set(bkey(f), currentValue(f)); }
+
+  function onUserEdit(e) {
+    if (!e.isTrusted || !learning || busy || e.target === host) return;
+    clearTimeout(learnTimer);
+    learnTimer = setTimeout(learnSweep, 1500);
+  }
+  ["change", "click", "focusout"].forEach((t) => document.addEventListener(t, onUserEdit, true));
+
+  async function learnSweep() {
+    if (busy) return;
+    const ae = document.activeElement;
+    if (ae && ae.matches && ae.matches("input:not([type=radio]):not([type=checkbox]), textarea") && !ours(ae)) {
+      learnTimer = setTimeout(learnSweep, 1500); // still typing
+      return;
+    }
+    collect();
+    const items = [];
+    for (const f of fields.values()) {
+      if (f.type === "file" || !f.label) continue;
+      const v = currentValue(f), before = baseline.get(bkey(f));
+      baseline.set(bkey(f), v);
+      if (!v || v === before || v.length > 5000) continue;
+      items.push({ question: f.label, answer: v, type: kind(f), section: f.section, corrected: true });
+      mark(f, GREEN, "You filled this; Orbit will remember it");
+    }
+    if (!items.length) return;
+    const r = await send({ type: "save", items });
+    if (!r.error) showLearned(r.learned || []);
+  }
+
+  function showLearned(learned) {
+    if (!learned.length) return;
+    lastLearned = learned;
+    const profile = learned.filter((l) => l.kind === "profile").length;
+    const answers = learned.length - profile;
+    const parts = [];
+    if (answers) parts.push(`Learned ${answers} answer${answers > 1 ? "s" : ""}`);
+    if (profile) parts.push(`updated ${profile} profile field${profile > 1 ? "s" : ""}`);
+    $("learnedText").textContent = parts.join(", ") + (learned.length === 1 ? `: “${learned[0].question.slice(0, 60)}”` : "");
+    $("learned").hidden = false;
+  }
+  $("undo").onclick = async () => {
+    if (!lastLearned.length) return;
+    const r = await send({ type: "forget", items: lastLearned });
+    lastLearned = [];
+    $("learned").hidden = true;
+    status(r.error || "Undone. Orbit forgot those.", !!r.error);
+  };
+
+  // Remember everything on the page (the button, and quietly when you submit).
   async function rememberPage(quiet) {
     collect();
     const items = [...fields.values()].filter((f) => f.type !== "file")
-      .map((f) => ({ question: f.label, answer: currentValue(f), type: f.type })).filter((i) => i.question && i.answer && i.answer.length <= 5000);
+      .map((f) => ({ question: f.label, answer: currentValue(f), type: kind(f), section: f.section })).filter((i) => i.question && i.answer && i.answer.length <= 5000);
     if (!items.length) return;
     const r = await send({ type: "save", items });
     if (!quiet) status(r.error ? r.error : `Saved ${r.saved} new answer${r.saved === 1 ? "" : "s"} for next time.`, !!r.error);
@@ -404,7 +824,7 @@
   // When you submit, quietly remember your answers and log the application.
   document.addEventListener("submit", () => { rememberPage(true); send({ type: "applied", job: jobInfo() }); }, true);
 
-  window.__orbit = { show, collect, autofill, _fields: () => fields };
+  window.__orbit = { show, collect, autofill, _fields: () => fields, _learnSweep: learnSweep };
   // Appear on its own only where there's a real form; the toolbar button forces it anywhere.
   const hasForm = collect().size >= 3;
   if (window.__orbitForce ? (hasForm || window.top === window) : hasForm) show(!!window.__orbitForce);

@@ -97,17 +97,27 @@ A personal take on application autofill tools like Simplify, written from scratc
 3. On an application page, click **Orbit autofill** (bottom right), or the Orbit toolbar button on any other site.
 
 **How a field gets its answer**, in order:
-1. **Profile rules:** short factual labels (name, email, phone, links, address, school, degree, GPA, current role).
+1. **Profile rules:** short factual labels (name, email, phone, links, address, location, school, degree, GPA, current role).
+   Repeated education and work blocks get your first, second, … entry, including split month/year date fields.
 2. **Your saved answers:** the same or nearly the same question you've answered before.
 3. **AI:** for what's left. It gets your full resume text, facts you wrote in **About you**, your saved answers,
    your past written answers (to learn your voice), facts calculated from your resume (years of experience,
    whether you're a student), the full job description, and each field's format hints. It infers what your
    resume settles, drafts written answers tied to the actual job, and is told to *ask* instead of guess for
    personal facts it can't know: work authorization, sponsorship, demographics, salary, start date.
-4. **You:** unanswered questions appear in the in-page panel. Answer once and Orbit fills the field and remembers it.
+4. **You:** unanswered questions appear in the in-page panel, required ones first, with the form's own choices as
+   buttons or a list and Orbit's best guess preselected. Pick one and Orbit fills the field and remembers it.
 
-Filled fields are outlined green, AI drafts yellow, and fields that need you orange. Orbit also remembers answers you type
-yourself when you submit (not passwords, SSNs, card numbers or long free-text). It **never clicks Submit**, never fills
+After filling, Orbit re-reads every field and only marks it green if the value really stuck; fields that appear because
+of an earlier answer ("If yes, which visa?") are filled in a second pass.
+
+Filled fields are outlined green, AI drafts yellow, and fields that need you orange.
+
+**Learning from you:** after Orbit fills a page, anything you type, pick or click yourself is remembered within a couple
+of seconds: answers it didn't know, and corrections to ones it got wrong (a corrected phone or email also updates your
+profile). The panel says what it learned, with **Undo**. Orbit tells your edits apart from its own because the browser
+marks real clicks and typing as trusted. Entries of education/work blocks are resume data and aren't saved as answers.
+Everything on the page is also remembered when you submit (never passwords, SSNs or card numbers). It **never clicks Submit**, never fills
 password fields, and leaves consent checkboxes for you. Submitted applications are logged in the Jobs tab.
 
 **Privacy and safety**
@@ -118,9 +128,13 @@ password fields, and leaves consent checkboxes for you. Submitted applications a
 - Your resume and profile are sent to the AI you chose (Claude or local Ollama) to build the profile and draft answers.
   Use Ollama if you want that to stay on your Mac.
 
-**Limits:** native inputs, selects, radios, checkboxes, file uploads and react-select style custom dropdowns
-(Greenhouse and many others, including multi-select and search-as-you-type) are handled. Orbit opens each custom
-dropdown briefly to read its options. Other custom widgets (Workday's button-style dropdowns) aren't handled yet.
+**What it can fill:** native inputs, selects, radios, checkboxes, file uploads; react-select style dropdowns (Greenhouse
+and many others, including multi-select and search-as-you-type lists that load results from the server, such as schools
+and locations); Workday-style button dropdowns; and button-style choices: Yes/No toggles (Ashby), segmented buttons,
+option cards and chips. Orbit opens each custom dropdown briefly to read its options, clicks buttons the way a mouse
+would, and checks the choice took (pressed/selected state, or the button's look changing). It ignores action buttons
+(Submit, Next, Upload, Add another) and cookie banners. It doesn't click "Add another" to create extra education or
+work blocks; add those yourself and run Autofill again.
 
 **Common questions:** the Answers section lists the questions nearly every application asks (authorization,
 sponsorship, salary, start date, relocation, demographics and more). Answer them once and Orbit maps them onto
