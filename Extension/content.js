@@ -54,6 +54,26 @@
     return clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title")) || clean((el.name || "").replace(/[_\-\[\]]+/g, " "));
   }
 
+  // "Month" alone means nothing; "From Month" (Workday-style split dates) does.
+  function withGroup(el, label) {
+    if (!/^(month|year|day|mm|yyyy|yy|dd)$/i.test(label)) return label;
+    const g = el.closest("fieldset, [role=group]");
+    let t = "";
+    if (g) {
+      const lb = g.getAttribute("aria-labelledby");
+      t = clean(g.getAttribute("aria-label")) || (lb && clean((document.getElementById(lb) || {}).textContent)) ||
+          (g.querySelector("legend") ? textOf(g.querySelector("legend")) : "");
+    }
+    if (!t) { // nearest short label above the box
+      let n = el.parentElement;
+      for (let i = 0; i < 3 && n && !t; i++, n = n.parentElement) {
+        const cand = n.querySelector("label, legend, [class*=label i]");
+        if (cand && !cand.contains(el) && textOf(cand) !== label) t = textOf(cand);
+      }
+    }
+    return t && t.length < 60 ? t + " " + label : label;
+  }
+
   function groupLabel(inputs, optionLabels) {
     const first = inputs[0];
     const fs = first.closest("fieldset");
@@ -235,7 +255,7 @@
         groups.get(key).push(el);
         continue;
       }
-      const f = { els: [el], type, label: labelFor(el), options: [], required: el.required || el.getAttribute("aria-required") === "true" };
+      const f = { els: [el], type, label: withGroup(el, labelFor(el)), options: [], required: el.required || el.getAttribute("aria-required") === "true" };
       // Format hints the form shows ("MM/DD/YYYY", helper text under the field).
       const help = (el.getAttribute("aria-describedby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ");
       f.placeholder = clean([el.getAttribute("placeholder"), help].filter(Boolean).join(" · ")).slice(0, 200);
@@ -364,7 +384,9 @@
     const many = [...c.querySelectorAll('[class*="multi-value__label"], [class*="multiValue"] [class*="abel"]')].map((n) => clean(n.textContent));
     if (many.length) return many.join(" | ");
     const one = c.querySelector('[class*="single-value"], [class*="singleValue"]');
-    return one ? clean(one.textContent) : "";
+    if (one) return clean(one.textContent);
+    // A plain lookup box (role=combobox) keeps the chosen place as its own text.
+    return c.closest('[class*="select__control"]') || f.els[0].closest('[class*="select__control"]') ? "" : clean(f.els[0].value);
   }
 
   // Matching an answer to search results: "Boston, Massachusetts" should pick "Boston, MA, USA"
@@ -486,6 +508,9 @@
       f.options.forEach((o, i) => { if (wanted.some((w) => same(w, o))) { hit = true; if (!f.els[i].checked) f.els[i].click(); } });
       return hit;
     }
+    const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+    const mi = MONTHS.indexOf(clean(value).toLowerCase());
+    if (mi >= 0 && (/\bmm\b/i.test(f.placeholder || "") || el.maxLength === 2 || el.type === "number")) value = String(mi + 1).padStart(2, "0");
     if (f.type === "date" && /^\d{4}-\d{2}$/.test(value)) value += "-01";
     if (f.type === "month" && /^\d{4}-\d{2}-\d{2}$/.test(value)) value = value.slice(0, 7);
     setNative(el, value);
@@ -586,6 +611,7 @@
         <button class="ghost" id="save">Remember my answers</button>
         <button class="ghost" id="applied">Mark as applied</button>
       </div>
+      <div class="row"><button class="ghost" id="report">Report a miss</button></div>
       <div class="legend" id="legend" hidden><b class="g">Green</b> filled · <b class="y">yellow</b> AI draft, read before sending ·
         <b class="o">orange</b> needs you. Anything you fill in yourself, Orbit remembers. It never clicks Submit.</div>
     </div>`;
@@ -624,6 +650,10 @@
   // A custom dropdown with known options is a choice question: one answer, or several for "all that apply".
   const kind = (f) => (f.combo && f.options.length ? (f.multi ? "checkbox" : "select") : f.type);
   let busy = false;
+  const outcome = new WeakMap(); // first element of a field -> what Orbit did with it
+  const noteOutcome = (f, what, source) => outcome.set(f.els[0], { what, source: source || "" });
+  const stats = { total: 0, filled: 0, drafts: 0, asked: 0, learned: 0, reports: 0 };
+  const sendStats = () => { const j = jobInfo(); return send({ type: "stats", url: j.url, company: j.company, title: j.title, ...stats }); };
 
   async function fillRound(list) {
     await probeCombos(list);
@@ -636,19 +666,20 @@
     if (r.error || !r.answers) { res.error = r.error || "Orbit didn't answer."; return res; }
     for (const a of r.answers) {
       const f = ids.get(a.id); if (!f) continue;
-      if (a.action === "file") { if (await attachResume(f)) { res.filled++; mark(f, GREEN); } continue; }
-      if (a.action === "ask") { res.asks.push([a, f]); mark(f, ORANGE, "Orbit needs your answer"); if (a.note) res.note = a.note; continue; }
-      if (a.action !== "fill") continue;
+      if (a.action === "file") { if (await attachResume(f)) { res.filled++; mark(f, GREEN); noteOutcome(f, "filled", "resume"); } continue; }
+      if (a.action === "ask") { res.asks.push([a, f]); mark(f, ORANGE, "Orbit needs your answer"); noteOutcome(f, "asked", a.note ? "no-ai" : "ai"); if (a.note) res.note = a.note; continue; }
+      if (a.action !== "fill") { noteOutcome(f, "skipped", a.source); continue; }
       const now = currentValue(f);
       if (now && !same(now, a.value) && f.type !== "select") continue; // don't overwrite what you chose
-      if (now && same(now, a.value)) { res.filled++; mark(f, GREEN); continue; }
+      if (now && same(now, a.value)) { res.filled++; mark(f, GREEN); noteOutcome(f, "filled", a.source); continue; }
       let ok = await setValue(f, a.value);
       if (!ok) { await sleep(300); ok = await setValue(f, a.value); } // one retry: some forms ignore the first event
       if (ok) {
-        res.filled++; res.done.push([a, f]);
+        res.filled++; res.done.push([a, f]); noteOutcome(f, a.draft ? "draft" : "filled", a.source);
         if (a.draft) { res.drafts++; mark(f, YELLOW, "AI draft from Orbit: review before submitting"); } else mark(f, GREEN);
       } else {
         res.asks.push([{ ...a, ask: f.label, guess: a.value }, f]);
+        noteOutcome(f, "couldnt-set", a.source);
         mark(f, ORANGE, "Orbit couldn't set this: pick it here or on the form");
       }
     }
@@ -697,6 +728,7 @@
         if (currentValue(f)) continue;
         if (await setValue(f, a.value) && currentValue(f)) continue;
         total.filled--;
+        noteOutcome(f, "didnt-stick", a.source);
         total.asks.push([{ ...a, ask: f.label, guess: a.value }, f]);
         mark(f, ORANGE, "This didn't stick: pick it here or on the form");
       }
@@ -705,6 +737,8 @@
              (total.asks.length ? ` · ${total.asks.length} need you` : "") + (total.note ? `\n${total.note}` : ""));
       $("actions").hidden = false; $("legend").hidden = false;
       renderAsks(total.asks);
+      Object.assign(stats, { total: first.filter((f) => f.type !== "file" || outcome.has(f.els[0])).length, filled: total.filled, drafts: total.drafts, asked: total.asks.length });
+      sendStats();
     } finally {
       reportPage("filled");
       snapshot();
@@ -822,6 +856,8 @@
 
   function showLearned(learned) {
     if (!learned.length) return;
+    stats.learned += learned.length;
+    if (stats.total) sendStats();
     lastLearned = learned;
     const profile = learned.filter((l) => l.kind === "profile").length;
     const answers = learned.length - profile;
@@ -849,6 +885,104 @@
     if (!quiet) status(r.error ? r.error : `Saved ${r.saved} new answer${r.saved === 1 ? "" : "s"} for next time.`, !!r.error);
   }
 
+  // ---------- Report a miss ----------
+  // Saves the form's layout (questions, field types, choices, page structure) to a file in Orbit,
+  // with your answers stripped, so a field Orbit missed can be fixed.
+
+  const KEEP_ATTR = /^(id|name|class|role|type|for|tabindex|placeholder|title|href|aria-.*|data-(automation-id|qa|testid|test|ui|field|question|input).*)$/i;
+  const STATE_ATTR = /^(aria-(pressed|checked|selected)|data-(state|selected|active|checked))$/i;
+  function scrub(node, max) {
+    const c = node.cloneNode(true);
+    c.querySelectorAll("script, style, svg, noscript, iframe, img, video, canvas, #orbit-autofill-root").forEach((n) => n.remove());
+    c.querySelectorAll("textarea").forEach((n) => (n.textContent = ""));
+    c.querySelectorAll('[class*="single-value" i], [class*="singleValue"], [class*="multi-value" i], [class*="multiValue"], [contenteditable], [class*="selected-value" i]').forEach((n) => (n.textContent = "•"));
+    for (const n of [c, ...c.querySelectorAll("*")]) {
+      for (const a of [...n.attributes]) {
+        if (a.name === "value" || a.name === "checked" || a.name === "selected") n.removeAttribute(a.name);
+        else if (STATE_ATTR.test(a.name)) n.setAttribute(a.name, "?");
+        else if (!KEEP_ATTR.test(a.name)) n.removeAttribute(a.name);
+        else if (a.name === "class") n.setAttribute("class", a.value.replace(/\S*(selected|active|checked|pressed|chosen)\S*/gi, "[state]"));
+        else if (a.name === "href") n.setAttribute("href", a.value.split(/[?#]/)[0]);
+      }
+    }
+    // Text you typed into lookup boxes shows up as text nodes on some sites; values are gone, labels stay.
+    return c.outerHTML.replace(/\s{2,}/g, " ").slice(0, max);
+  }
+  const cssPath = (el) => {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1 && parts.length < 8; n = n.parentElement) {
+      let p = n.tagName.toLowerCase();
+      if (n.id) { p += "#" + n.id; parts.unshift(p); break; }
+      const cls = typeof n.className === "string" ? n.className.trim().split(/\s+/).filter((c) => !/^\[|orbit|selected|active|checked|pressed|chosen/i.test(c)).slice(0, 2).join(".") : "";
+      if (cls) p += "." + cls;
+      const sibs = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
+      if (sibs.length > 1) p += `:nth-of-type(${sibs.indexOf(n) + 1})`;
+      parts.unshift(p);
+    }
+    return parts.join(" > ");
+  };
+
+  let picking = false;
+  function pickMiss() {
+    if (picking) return;
+    picking = true;
+    status("Click the question Orbit missed or got wrong. Esc reports the whole form instead.");
+    let hover = null, oldOutline = "";
+    const unhover = () => { if (hover) hover.style.outline = oldOutline; hover = null; };
+    const over = (e) => {
+      if (ours(e.target)) return;
+      unhover(); hover = e.target; oldOutline = hover.style.outline; hover.style.outline = "2px dashed #b3f273";
+    };
+    const done = (target) => {
+      picking = false; unhover();
+      document.removeEventListener("mouseover", over, true);
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("keydown", esc, true);
+      sendReport(target);
+    };
+    const click = (e) => {
+      if (e.target === host) return; // clicks inside the Orbit panel
+      e.preventDefault(); e.stopPropagation();
+      done(e.target);
+    };
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); done(null); } };
+    document.addEventListener("mouseover", over, true);
+    document.addEventListener("click", click, true);
+    document.addEventListener("keydown", esc, true);
+  }
+
+  async function sendReport(target) {
+    status("Saving a miss report…");
+    collect();
+    const list = [...fields.values()].map((f) => {
+      const o = outcome.get(f.els[0]) || { what: "not-tried", source: "" };
+      return { label: f.label, sentAs: kind(f), type: f.type, options: f.options.slice(0, 40), optionCount: f.options.length,
+        section: f.section, index: f.index, required: !!f.required, customDropdown: !!f.combo, buttonGroup: !!f.buttons,
+        buttonDropdown: !!f.btnCombo, searchable: !!f.searchable, orbit: o.what, source: o.source, hasValue: !!currentValue(f),
+        element: cssPath(f.els[0]) };
+    });
+    let picked = null;
+    if (target) {
+      // The clicked element, plus enough of the surrounding block to see how the question is built.
+      let block = target;
+      for (let i = 0; i < 4 && block.parentElement && block.parentElement !== document.body; i++) {
+        block = block.parentElement;
+        if (block.textContent.trim().length > 40 && block.querySelector("input, select, textarea, button, [role]")) break;
+      }
+      const hit = [...fields.values()].find((g) => g.els.some((e) => block.contains(e) || e.contains(target)) || (g.container && g.container.contains(target)));
+      picked = { element: cssPath(target), block: cssPath(block), html: scrub(block, 30000), matchesField: hit ? hit.label : null };
+    }
+    const form = (target && target.closest("form")) || document.querySelector("form") || document.querySelector("main") || document.body;
+    const r = await send({ type: "report", url: location.origin + location.pathname, title: document.title.slice(0, 200), company: jobInfo().company,
+      extension: chrome.runtime.getManifest ? chrome.runtime.getManifest().version : "", viewport: [innerWidth, innerHeight],
+      fields: list, picked, formHtml: scrub(form, 250000) });
+    if (r.error) return status(r.error, true);
+    stats.reports++;
+    if (stats.total) sendStats();
+    status(`Saved “${r.file}”. Find it in Orbit → Jobs → Applied → Miss reports. It has the form's layout, not your answers.`);
+  }
+
+  $("report").onclick = pickMiss;
   $("go").onclick = autofill;
   $("save").onclick = () => rememberPage(false);
   $("applied").onclick = async () => { const r = await send({ type: "applied", job: jobInfo() }); status(r.error || "Added to your applications in Orbit.", !!r.error); };

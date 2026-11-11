@@ -101,6 +101,17 @@ enum NativeHost {
             return ["answers": try fill(msg)]
         case "page":
             return try page(msg)
+        case "stats":
+            let url = String((msg["url"] as? String ?? "").prefix(2000))
+            guard url.hasPrefix("http") else { throw JobsError("Not a web page.") }
+            let n = { (k: String) in max(0, min(msg[k] as? Int ?? 0, 2000)) }
+            let stat = FillStat(url: url, company: String((msg["company"] as? String ?? "").prefix(120)),
+                                title: String((msg["title"] as? String ?? "").prefix(200)),
+                                total: n("total"), filled: n("filled"), drafts: n("drafts"), asked: n("asked"), learned: n("learned"), reports: n("reports"))
+            try JobsStore.mutate { JobsStore.recordFill(stat, in: &$0) }
+            return ["ok": true]
+        case "report":
+            return try saveReport(msg)
         case "quiet":
             JobPageLink.setQuiet(msg["site"] as? String ?? "", msg["on"] as? Bool ?? true)
             return ["ok": true]
@@ -162,6 +173,29 @@ enum NativeHost {
                                       title: String((msg["title"] as? String ?? "").prefix(200)), fields: msg["fields"] as? Int ?? 0,
                                       state: state, tabId: tabId, frameId: frameId, browser: JobPageLink.parentBrowser()))
         return ["ok": true, "ask": d.hasProfile && !JobPageLink.isQuiet(host), "hasProfile": d.hasProfile]
+    }
+
+    /// "Report a miss": the form's layout (questions, field types, choices and page structure, with
+    /// your answers stripped) saved as a file you can look at and share to get the miss fixed.
+    private static func saveReport(_ msg: [String: Any]) throws -> [String: Any] {
+        let url = msg["url"] as? String ?? ""
+        guard let host = URL(string: url)?.host, url.hasPrefix("http") else { throw JobsError("Not a web page.") }
+        var report = msg
+        report.removeValue(forKey: "type"); report.removeValue(forKey: "rid")
+        report["orbitVersion"] = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        report["savedAt"] = ISO8601DateFormatter().string(from: Date())
+        let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+        guard data.count < 3_000_000 else { throw JobsError("That page is too big to report.") }
+        let dir = JobsStore.reportsDir
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let safeHost = host.replacingOccurrences(of: "[^A-Za-z0-9.-]", with: "", options: .regularExpression)
+        let file = dir.appendingPathComponent("\(safeHost) \(f.string(from: Date())).json")
+        try VaultCore.atomicWrite(data, to: file)
+        try JobsStore.mutate { d in
+            if let i = d.fills.firstIndex(where: { $0.url == url }) { d.fills[i].reports += 1 }
+        }
+        return ["ok": true, "file": file.lastPathComponent]
     }
 
     private static func startListening() {

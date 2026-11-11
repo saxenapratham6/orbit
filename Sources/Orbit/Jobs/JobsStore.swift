@@ -18,6 +18,24 @@ struct JobApplication: Codable, Identifiable, Hashable {
     var status = "Applied"
 }
 
+/// How an autofill went on one application page: what Orbit filled, and what it left for you.
+struct FillStat: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var url: String
+    var company: String
+    var title: String
+    var date = Date()
+    var total = 0
+    var filled = 0
+    var drafts = 0
+    var asked = 0
+    /// Answers you filled in yourself afterwards (Orbit learned them).
+    var learned = 0
+    var reports = 0
+
+    var rate: Double { total > 0 ? Double(filled) / Double(total) : 0 }
+}
+
 struct JobsData: Codable {
     var profile = ResumeProfile()
     var answers: [SavedAnswer] = []
@@ -28,6 +46,8 @@ struct JobsData: Codable {
     var notes = ""
     /// Longer written answers you've submitted before. Never reused verbatim; the AI adapts them.
     var essays: [SavedAnswer] = []
+    /// One entry per application page Orbit filled (newest first).
+    var fills: [FillStat] = []
 
     var hasProfile: Bool { !profile.firstName.isEmpty || !profile.email.isEmpty }
 
@@ -43,6 +63,7 @@ struct JobsData: Codable {
         resumeText = try c.decodeIfPresent(String.self, forKey: .resumeText) ?? ""
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
         essays = try c.decodeIfPresent([SavedAnswer].self, forKey: .essays) ?? []
+        fills = try c.decodeIfPresent([FillStat].self, forKey: .fills) ?? []
     }
 }
 
@@ -144,7 +165,27 @@ enum JobsStore {
         data.essays = Array(data.essays.prefix(40))
     }
 
+    /// Record (or update) how autofill went on a page. Same page = same entry.
+    static func recordFill(_ s: FillStat, in data: inout JobsData) {
+        if let i = data.fills.firstIndex(where: { $0.url == s.url }) {
+            var cur = data.fills[i]
+            cur.date = s.date; cur.total = max(cur.total, s.total)
+            cur.filled = max(cur.filled, s.filled); cur.drafts = max(cur.drafts, s.drafts)
+            cur.asked = s.asked; cur.learned = max(cur.learned, s.learned); cur.reports = max(cur.reports, s.reports)
+            if !s.company.isEmpty { cur.company = s.company }
+            if !s.title.isEmpty { cur.title = s.title }
+            data.fills.remove(at: i)
+            data.fills.insert(cur, at: 0)
+        } else {
+            data.fills.insert(s, at: 0)
+        }
+        data.fills = Array(data.fills.prefix(200))
+    }
+
+    static var reportsDir: URL { dir.appendingPathComponent("Miss Reports", isDirectory: true) }
+
     static func eraseAll() {
+        try? FileManager.default.removeItem(at: reportsDir)
         for u in [fileURL, resumeURL] { try? FileManager.default.removeItem(at: u) }
         Credentials.set(.jobsDataKey, nil)
     }

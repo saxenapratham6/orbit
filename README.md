@@ -125,6 +125,12 @@ marks real clicks and typing as trusted. Entries of education/work blocks are re
 Everything on the page is also remembered when you submit (never passwords, SSNs or card numbers). It **never clicks Submit**, never fills
 password fields, and leaves consent checkboxes for you. Submitted applications are logged in the Jobs tab.
 
+**How well it's doing:** the Jobs tab's **Applied** section shows how much Orbit filled across every page (filled,
+left for you, learned from you), and each logged application shows "Orbit 18/22". If Orbit misses or gets something
+wrong, click **Report a miss** in the browser panel, then click the question (or press Esc for the whole form). Orbit
+saves the form's layout to *Miss Reports* (questions, field types, choices and page structure, with typed values,
+selected options and pressed/checked states stripped) so you can look at it and share it to get the miss fixed.
+
 **Privacy and safety**
 - Profile, saved answers, applications and the resume file are AES-256-GCM encrypted on this Mac. The key is in your login
   Keychain, separate from the vault; nothing in the jobs feature can open the vault, and the bridge has no message that reaches it.
@@ -160,3 +166,9 @@ You can also share the Orbit list from the Reminders app, or use **From someone*
 
 Permissions it asks for: Reminders, Calendars, and Full Disk Access for Messages and notifications (Settings has a button for this).
 Integration tokens go in the login Keychain (this device only), so syncing works in the background without Touch ID.
+
+## Tests
+
+`./test-replicas.sh` serves local copies of Greenhouse-, Lever-, Ashby- and Workday-style application forms (structure
+only, no real company content) against a debug build with a throwaway profile; open the printed URL and it fills
+each form and scores every field (needs internet for the react-select widgets). Real company forms are never used for testing.

@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><title>Job Application for Software Engineer Intern at Replica Labs</title>
+<!-- Greenhouse-style structure: labelled inputs, react-select dropdowns (static and search-as-you-type),
+     an education block with split month/year dates, demographic dropdowns, a native select. -->
+<link rel="stylesheet" href="style.css">
+<h1>Software Engineer Intern</h1>
+<form id="application-form" onsubmit="return false">
+  <div class="field"><label for="first_name">First Name<span>*</span></label><input id="first_name" data-check="first_name" aria-required="true"></div>
+  <div class="field"><label for="last_name">Last Name<span>*</span></label><input id="last_name" data-check="last_name"></div>
+  <div class="field"><label for="email">Email<span>*</span></label><input id="email" type="text" data-check="email"></div>
+  <div class="field"><label for="phone">Phone</label><input id="phone" type="tel" data-check="phone"></div>
+  <div class="field"><label for="candidate-location">Location (City)</label><div class="rs" data-id="candidate-location" data-async="places"></div></div>
+  <div class="field"><label for="resume">Resume/CV<span>*</span></label><input id="resume" type="file" data-check="resume" style="position:absolute;opacity:0;width:1px;height:1px"><button type="button">Attach</button></div>
+  <h2>Education</h2>
+  <div class="education--container">
+    <div class="field"><label for="school--0">School</label><div class="rs" data-id="school--0" data-async="schools"></div></div>
+    <div class="field"><label for="degree--0">Degree</label><div class="rs" data-id="degree--0" data-options="High School|Associate's Degree|Bachelor's Degree|Master's Degree|Doctor of Philosophy (Ph.D.)"></div></div>
+    <div class="field"><label for="discipline--0">Discipline</label><div class="rs" data-id="discipline--0" data-options="Biology|Computer Science|Economics|Mathematics"></div></div>
+    <div class="field"><label for="start-month--0">Start date month</label><div class="rs" data-id="start-month--0" data-options="January|February|March|April|May|June|July|August|September|October|November|December"></div></div>
+    <div class="field"><label for="start-year--0">Start date year</label><input id="start-year--0" data-check="start-year"></div>
+    <div class="field"><label for="end-month--0">End date month</label><div class="rs" data-id="end-month--0" data-options="January|February|March|April|May|June|July|August|September|October|November|December"></div></div>
+    <div class="field"><label for="end-year--0">End date year</label><input id="end-year--0" data-check="end-year"></div>
+  </div>
+  <div class="field"><label for="q_auth">Are you legally authorized to work in the United States?<span>*</span></label><div class="rs" data-id="q_auth" data-options="Yes|No"></div></div>
+  <div class="field"><label for="q_sponsor">Will you now, or in the future, require sponsorship for employment visa status (e.g. H-1B visa status)?</label>
+    <select id="q_sponsor" data-check="q_sponsor"><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select></div>
+  <div class="field"><label for="q_why">Why do you want to join Replica Labs?</label><textarea id="q_why" data-check="q_why"></textarea></div>
+  <h2>Voluntary Self-Identification</h2>
+  <div class="field"><label for="gender">Gender</label><div class="rs" data-id="gender" data-options="Male|Female|Decline To Self Identify"></div></div>
+  <div class="field"><label for="hispanic_ethnicity">Are you Hispanic/Latino?</label><div class="rs" data-id="hispanic_ethnicity" data-options="Yes|No|Decline To Self Identify"></div></div>
+  <div class="field"><label for="veteran_status">Veteran Status</label><div class="rs" data-id="veteran_status" data-options="I am not a protected veteran|I identify as one or more of the classifications of a protected veteran|I don't wish to answer"></div></div>
+  <div class="field"><label for="disability_status">Disability Status</label><div class="rs" data-id="disability_status" data-options="Yes, I have a disability, or have had one in the past|No, I do not have a disability and have not had one in the past|I do not want to answer"></div></div>
+  <button type="submit">Submit application</button>
+</form>
+<script src="stub.js"></script>
+<script type="module">
+import { mountSelect } from "./widgets.js";
+document.querySelectorAll(".rs").forEach((h) => mountSelect(h, { id: h.dataset.id, async: h.dataset.async, options: h.dataset.options && h.dataset.options.split("|") }));
+loadOrbit(1200);
+</script>
+<script>
+window.EXPECT = {
+  first_name: "Ada", last_name: "Lovelace", email: "ada@example.com", phone: "555-010-2030",
+  "candidate-location": "Boston, Massachusetts, United States", resume: "resume.pdf",
+  "school--0": "Northeastern University", "degree--0": "Bachelor's Degree", "discipline--0": "Computer Science",
+  "start-month--0": "September", "start-year": "2023", "end-month--0": "May", "end-year": "2027",
+  q_auth: "Yes", q_sponsor: "No", q_why: "",
+  gender: "Male", hispanic_ethnicity: "No", veteran_status: "I am not a protected veteran",
+  disability_status: "No, I do not have a disability and have not had one in the past",
+};
+</script>

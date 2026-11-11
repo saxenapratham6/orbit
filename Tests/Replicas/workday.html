@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>Apply - Software Engineer Intern - Replica Labs Careers</title>
+<!-- Workday-style structure: data-automation-id containers, button dropdowns that open a listbox,
+     radio buttons, and a work-experience block with separate Month / Year boxes under From / To. -->
+<link rel="stylesheet" href="style.css">
+<h1>My Information</h1>
+<form onsubmit="return false">
+  <div data-automation-id="legalNameSection_firstName" class="field"><label for="fn">Given Name(s)<span>*</span></label><input id="fn" data-check="first"></div>
+  <div data-automation-id="legalNameSection_lastName" class="field"><label for="ln">Family Name<span>*</span></label><input id="ln" data-check="last"></div>
+  <div data-automation-id="email" class="field"><label for="em">Email Address</label><input id="em" data-check="email"></div>
+  <div data-automation-id="phone-number" class="field"><label for="ph">Phone Number</label><input id="ph" data-check="phone"></div>
+  <div data-automation-id="countryDropdown" class="field"><label id="country-label">Country<span>*</span></label>
+    <button type="button" aria-haspopup="listbox" aria-labelledby="country-label" class="wd-dd" data-q="country" data-options="Canada|India|United States of America">Select One</button></div>
+  <div data-automation-id="sourceDropdown" class="field"><label id="source-label">How Did You Hear About Us?<span>*</span></label>
+    <button type="button" aria-haspopup="listbox" aria-labelledby="source-label" class="wd-dd" data-q="source" data-options="Company Website|Indeed|LinkedIn|Referral">Select One</button></div>
+  <fieldset data-automation-id="previousWorker" data-check-group="previous"><legend>Have you previously worked for Replica Labs?<span>*</span></legend>
+    <label><input type="radio" name="prev" value="Yes"> Yes</label><label><input type="radio" name="prev" value="No"> No</label></fieldset>
+  <h2>Work Experience</h2>
+  <div data-automation-id="workExperience-1" class="block">
+    <div class="field"><label for="jt">Job Title<span>*</span></label><input id="jt" data-check="job_title"></div>
+    <div class="field"><label for="co">Company<span>*</span></label><input id="co" data-check="company"></div>
+    <div class="field"><label><input type="checkbox" id="current"> I currently work here</label></div>
+    <div role="group" aria-labelledby="from-label" class="dates"><span id="from-label">From</span>
+      <input aria-label="Month" placeholder="MM" maxlength="2" data-check="from_month"><input aria-label="Year" placeholder="YYYY" maxlength="4" data-check="from_year"></div>
+    <div role="group" aria-labelledby="to-label" class="dates"><span id="to-label">To</span>
+      <input aria-label="Month" placeholder="MM" maxlength="2" data-check="to_month"><input aria-label="Year" placeholder="YYYY" maxlength="4" data-check="to_year"></div>
+  </div>
+  <button type="submit">Save and Continue</button>
+</form>
+<script src="stub.js"></script>
+<script>
+// Button dropdowns: click opens a listbox in a popup layer at the end of the page.
+document.querySelectorAll(".wd-dd").forEach((b) => {
+  picked[b.dataset.q] = "";
+  b.addEventListener("click", () => {
+    const open = document.getElementById("wd-popup");
+    if (open) { open.remove(); return; }
+    const pop = document.createElement("div"); pop.id = "wd-popup"; pop.setAttribute("role", "listbox"); pop.className = "dropdown";
+    const r = b.getBoundingClientRect(); pop.style.cssText = `position:absolute;left:${r.left}px;top:${r.bottom + scrollY}px`;
+    b.dataset.options.split("|").forEach((o) => { const d = document.createElement("div"); d.setAttribute("role", "option"); d.textContent = o;
+      d.addEventListener("click", () => { b.textContent = o; picked[b.dataset.q] = o; pop.remove(); }); pop.appendChild(d); });
+    document.body.appendChild(pop);
+  });
+  b.addEventListener("keydown", (e) => { if (e.key === "Escape") { const p = document.getElementById("wd-popup"); if (p) p.remove(); } });
+});
+loadOrbit(300);
+window.EXPECT = {
+  first: "Ada", last: "Lovelace", email: "ada@example.com", phone: "555-010-2030",
+  country: "United States of America", source: "LinkedIn", previous: "",
+  job_title: "Intern", company: "Analytical Engines", from_month: "05", from_year: "2026", to_month: "", to_year: "",
+};
+</script>

@@ -84,7 +84,13 @@ final class JobsModel: ObservableObject {
         quietSites = JobPageLink.quietSites
     }
 
+    /// Miss reports saved from the browser ("Report a miss").
+    @Published private(set) var reports: [URL] = []
+
     func reload() {
+        reports = ((try? FileManager.default.contentsOfDirectory(at: JobsStore.reportsDir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
         do {
             data = try JobsStore.load()
             lastModified = try? FileManager.default.attributesOfItem(atPath: JobsStore.fileURL.path)[.modificationDate] as? Date
@@ -162,6 +168,23 @@ final class JobsModel: ObservableObject {
         update { d in if let i = d.applications.firstIndex(where: { $0.id == app.id }) { d.applications[i].status = status } }
     }
     func deleteApplication(_ app: JobApplication) { update { $0.applications.removeAll { $0.id == app.id } } }
+
+    /// How autofill went on an application you logged (matched by address).
+    func fillStat(for app: JobApplication) -> FillStat? {
+        let key = { (u: String) in u.split(separator: "?").first.map(String.init)?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? u }
+        let a = key(app.url)
+        return data.fills.first { key($0.url) == a || key($0.url).hasPrefix(a) || a.hasPrefix(key($0.url)) }
+    }
+
+    func revealReports() {
+        if let r = reports.first { NSWorkspace.shared.activateFileViewerSelecting([r]) }
+        else { NSWorkspace.shared.open(JobsStore.reportsDir) }
+    }
+
+    func deleteReports() {
+        try? FileManager.default.removeItem(at: JobsStore.reportsDir)
+        reports = []
+    }
 
     func eraseAll() {
         JobsStore.eraseAll()

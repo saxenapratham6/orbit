@@ -3,7 +3,8 @@ import OrbitAI
 
 struct JobsView: View {
     @EnvironmentObject var jobs: JobsModel
-    @State private var section = "profile"
+    // `-jobsSection applied` on the command line opens a section directly (used for screenshots).
+    @State private var section = UserDefaults.standard.string(forKey: "jobsSection") ?? "profile"
     @State private var search = ""
     @State private var newQ = ""
     @State private var newA = ""
@@ -463,8 +464,57 @@ struct JobsView: View {
         }
     }
 
+    /// Across every page Orbit filled: how much it got, what it left for you, what it learned.
+    @ViewBuilder private var autofillSummary: some View {
+        let fills = jobs.data.fills
+        if !fills.isEmpty {
+            let total = fills.reduce(0) { $0 + $1.total }, filled = fills.reduce(0) { $0 + $1.filled }
+            let asked = fills.reduce(0) { $0 + $1.asked }, learned = fills.reduce(0) { $0 + $1.learned }
+            let pct = total > 0 ? Int((Double(filled) / Double(total) * 100).rounded()) : 0
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(pct)%").font(.system(size: 26, weight: .bold, design: .rounded)).foregroundStyle(Theme.lime)
+                    Text("of fields filled by Orbit").font(.system(size: 11)).foregroundStyle(Color.dim)
+                    Spacer()
+                    Text("\(fills.count) page\(fills.count == 1 ? "" : "s")").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.dim)
+                }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.control)
+                        Capsule().fill(Theme.lime).frame(width: max(6, g.size.width * CGFloat(pct) / 100))
+                    }
+                }
+                .frame(height: 6)
+                HStack(spacing: 14) {
+                    stat("\(filled)", "filled"); stat("\(asked)", "left for you"); stat("\(learned)", "learned from you")
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.bubble").foregroundStyle(Color.dim)
+                    Text(jobs.reports.isEmpty ? "Missed something? Use Report a miss in the browser panel."
+                                              : "\(jobs.reports.count) miss report\(jobs.reports.count == 1 ? "" : "s") saved")
+                        .font(.system(size: 10)).foregroundStyle(Color.dim)
+                    Spacer()
+                    if !jobs.reports.isEmpty {
+                        Button("Show") { jobs.revealReports() }.buttonStyle(ChipButtonStyle())
+                        Button { jobs.deleteReports() } label: { Image(systemName: "trash") }.buttonStyle(ChipButtonStyle()).help("Delete miss reports")
+                    }
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+        }
+    }
+
+    private func stat(_ n: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(n).font(.system(size: 13, weight: .bold, design: .rounded))
+            Text(label).font(.system(size: 9)).foregroundStyle(Color.dim)
+        }
+    }
+
     private var applications: some View {
         VStack(alignment: .leading, spacing: 8) {
+            autofillSummary
             if jobs.data.applications.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "paperplane").font(.system(size: 22)).foregroundStyle(Tab.jobs.tint)
@@ -483,8 +533,14 @@ struct JobsView: View {
                         .foregroundStyle(Theme.ink).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(app.title.isEmpty ? app.url : app.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                        Text("\(app.company.capitalized) · \(app.date.formatted(date: .abbreviated, time: .omitted))")
-                            .font(.system(size: 10)).foregroundStyle(Color.dim)
+                        HStack(spacing: 4) {
+                            Text("\(app.company.capitalized) · \(app.date.formatted(date: .abbreviated, time: .omitted))")
+                            if let f = jobs.fillStat(for: app), f.total > 0 {
+                                Text("· Orbit \(f.filled)/\(f.total)").foregroundStyle(f.asked == 0 ? Theme.lime : Color.dim)
+                                    .help("\(f.filled) of \(f.total) fields filled, \(f.asked) left for you, \(f.learned) learned from you")
+                            }
+                        }
+                        .font(.system(size: 10)).foregroundStyle(Color.dim).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Menu {

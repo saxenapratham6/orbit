@@ -175,4 +175,17 @@ m = read()
 check("the widget's request reaches the extension", m.get("type") == "autofill" and m.get("tabId") == 41 and m.get("frameId") == 2)
 check("...exactly once", not os.path.exists(req))
 p.stdin.close(); p.wait(timeout=5)
+
+# --- Measuring (Phase 5) ---
+u = "https://jobs.example/apply/7"
+check("fill counts recorded", talk([{"type": "stats", "url": u, "company": "acme", "title": "Eng", "total": 20, "filled": 16, "drafts": 2, "asked": 4}])[0].get("ok"))
+talk([{"type": "stats", "url": u, "total": 20, "filled": 17, "asked": 3, "learned": 3}])
+check("stats aren't readable in plain text on disk", b"jobs.example" not in open(os.path.join(tmp, "jobs.bin"), "rb").read())
+r = talk([{"type": "report", "url": u, "title": "Eng", "fields": [dict(label="Where are you located?", orbit="asked")], "picked": None, "formHtml": "<form></form>"}])[0]
+check("miss report saved", r.get("ok") and r["file"].startswith("jobs.example "))
+rep = json.load(open(os.path.join(tmp, "Miss Reports", r["file"])))
+check("report has the layout and a timestamp", rep["fields"][0]["label"] == "Where are you located?" and "savedAt" in rep and "type" not in rep)
+check("report folder is private", oct(os.stat(os.path.join(tmp, "Miss Reports")).st_mode)[-3:] == "700")
+check("report for a non-web page refused", "error" in talk([{"type": "report", "url": "javascript:alert(1)"}])[0])
+check("stats for a non-web page refused", "error" in talk([{"type": "stats", "url": "file:///x"}])[0])
 print("ALL BRIDGE TESTS PASSED")

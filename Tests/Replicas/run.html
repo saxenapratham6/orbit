@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>Orbit replica forms</title>
+<style>
+  body { font: 13px -apple-system, sans-serif; margin: 20px; background: #121214; color: #eee; }
+  table { border-collapse: collapse; margin: 8px 0 20px; } td, th { padding: 4px 10px; border-bottom: 1px solid #333; text-align: left; vertical-align: top; }
+  .ok { color: #8ee05a; } .bad { color: #ff7b72; font-weight: 600; } h2 { margin: 18px 0 4px; } #sum { font-size: 16px; font-weight: 700; }
+  iframe { width: 760px; height: 1400px; border: 0; position: absolute; left: -9999px; top: 0; }
+</style>
+<div id="sum">Running…</div>
+<div id="out"></div>
+<script>
+// Fills each replica form with Orbit and compares every field with what the form expects.
+// "" expected = Orbit should leave it for you (no saved answer and no AI in tests).
+const FORMS = ["greenhouse", "lever", "ashby", "workday"];
+const norm = (s) => String(s || "").trim().toLowerCase();
+window.RESULTS = null;
+async function runOne(name) {
+  const f = document.createElement("iframe"); f.src = name + ".html?" + Date.now(); document.body.appendChild(f);
+  const w = () => f.contentWindow;
+  for (let i = 0; i < 100 && !(w() && w().__orbit); i++) await new Promise((r) => setTimeout(r, 150));
+  if (!w().__orbit) return { name, rows: [], errors: ["Orbit didn't load"] };
+  await new Promise((r) => setTimeout(r, 600));
+  const t0 = Date.now();
+  await w().__orbit.autofill();
+  await new Promise((r) => setTimeout(r, 500));
+  const got = w().readBack(), want = w().EXPECT;
+  const rows = Object.keys(want).map((k) => ({ k, want: want[k], got: got[k], ok: want[k] === "" ? !got[k] : norm(got[k]) === norm(want[k]) }));
+  const errors = w().EXTRA_CHECKS ? w().EXTRA_CHECKS() : [];
+  return { name, rows, errors, secs: ((Date.now() - t0) / 1000).toFixed(1) };
+}
+(async () => {
+  const all = [];
+  for (const n of FORMS) {
+    const r = await runOne(n); all.push(r);
+    const pass = r.rows.filter((x) => x.ok).length;
+    document.getElementById("out").insertAdjacentHTML("beforeend",
+      `<h2>${n} <span class="${pass === r.rows.length && !r.errors.length ? "ok" : "bad"}">${pass}/${r.rows.length}</span> <small>${r.secs || ""}s</small></h2>` +
+      r.errors.map((e) => `<div class="bad">${e}</div>`).join("") +
+      "<table><tr><th>field</th><th>expected</th><th>got</th></tr>" +
+      r.rows.map((x) => `<tr class="${x.ok ? "" : "bad"}"><td>${x.k}</td><td>${x.want || "<i>left for you</i>"}</td><td>${x.got || "—"}</td></tr>`).join("") + "</table>");
+  }
+  const total = all.reduce((a, r) => a + r.rows.length, 0), pass = all.reduce((a, r) => a + r.rows.filter((x) => x.ok).length, 0);
+  const errs = all.reduce((a, r) => a + r.errors.length, 0);
+  document.getElementById("sum").textContent = `${pass}/${total} fields right` + (errs ? ` · ${errs} problems` : "") + (pass === total && !errs ? " ✓" : "");
+  window.RESULTS = { pass, total, errs, misses: all.flatMap((r) => r.rows.filter((x) => !x.ok).map((x) => `${r.name}.${x.k}: want "${x.want}" got "${x.got}"`).concat(r.errors.map((e) => r.name + ": " + e))) };
+})();
+</script>

@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>Replica Labs - Software Engineer Intern</title>
+<!-- Lever-style structure: one full-name box, "application-question" cards with radio buttons,
+     a plain-text location box with a suggestion list, and native demographic selects. -->
+<link rel="stylesheet" href="style.css">
+<h1>Software Engineer Intern</h1>
+<form onsubmit="return false">
+  <ul class="application-questions">
+    <li class="application-question"><div class="application-label">Full name<span>✱</span></div><div class="application-field"><input name="name" data-check="name"></div></li>
+    <li class="application-question"><div class="application-label">Email<span>✱</span></div><div class="application-field"><input name="email" type="email" data-check="email"></div></li>
+    <li class="application-question"><div class="application-label">Phone</div><div class="application-field"><input name="phone" data-check="phone"></div></li>
+    <li class="application-question"><div class="application-label">Current company</div><div class="application-field"><input name="org" data-check="org"></div></li>
+    <li class="application-question"><div class="application-label">Current location</div><div class="application-field">
+      <input name="location" id="location-input" role="combobox" aria-autocomplete="list" aria-controls="location-results" data-check="location" autocomplete="off">
+      <ul id="location-results" role="listbox" class="dropdown"></ul></div></li>
+    <li class="application-question"><div class="application-label">LinkedIn URL</div><div class="application-field"><input name="urls[LinkedIn]" data-check="linkedin"></div></li>
+    <li class="application-question"><div class="application-label">GitHub URL</div><div class="application-field"><input name="urls[GitHub]" data-check="github"></div></li>
+  </ul>
+  <div class="application-question custom-question">
+    <div class="application-label">Are you at least 18 years of age?<span>✱</span></div>
+    <ul data-check-group="adult"><li><label><input type="radio" name="cards[adult]" value="Yes"> Yes</label></li><li><label><input type="radio" name="cards[adult]" value="No"> No</label></li></ul>
+  </div>
+  <div class="application-question custom-question">
+    <div class="application-label">When can you start?</div>
+    <div class="application-field"><input name="cards[start]" data-check="start"></div>
+  </div>
+  <div class="application-question"><div class="application-label">Additional information</div><textarea name="comments" data-check="comments"></textarea></div>
+  <h2>U.S. Equal Employment Opportunity information</h2>
+  <div class="application-question"><div class="application-label">Gender</div>
+    <select name="eeo[gender]" data-check="eeo_gender"><option value="">Select ...</option><option>Male</option><option>Female</option><option>Non-binary</option><option>Decline to self-identify</option></select></div>
+  <div class="application-question"><div class="application-label">Race</div>
+    <select name="eeo[race]" data-check="eeo_race"><option value="">Select ...</option><option>Asian</option><option>White</option><option>Black or African American</option><option>Two or More Races</option><option>Decline to self-identify</option></select></div>
+  <button type="submit">Submit application</button>
+</form>
+<script src="stub.js"></script>
+<script>
+// Location suggestions appear as you type, from the server, like Lever's.
+const box = document.getElementById("location-input"), list = document.getElementById("location-results");
+let t;
+box.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => {
+  const xs = box.value.length < 2 ? [] : await (await fetch("/places?q=" + encodeURIComponent(box.value))).json();
+  list.innerHTML = "";
+  xs.forEach((x) => { const li = document.createElement("li"); li.setAttribute("role", "option"); li.textContent = x;
+    li.addEventListener("click", () => { box.value = x; list.innerHTML = ""; }); list.appendChild(li); });
+}, 400); });
+loadOrbit(300);
+window.EXPECT = {
+  name: "Ada Lovelace", email: "ada@example.com", phone: "555-010-2030", org: "Analytical Engines",
+  location: "Boston, Massachusetts, United States", linkedin: "https://linkedin.com/in/ada", github: "https://github.com/ada",
+  adult: "Yes", start: "June 2027", comments: "", eeo_gender: "Male", eeo_race: "",
+};
+</script>

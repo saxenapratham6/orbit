@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><title>Software Engineer Intern @ Replica Labs</title>
+<!-- Ashby-style structure: Yes/No questions as plain buttons that are re-rendered on every click
+     (the chosen one gets a hashed "_active_" class), a role=radiogroup of role=radio tiles,
+     a location lookup box, and a cookie banner Orbit must leave alone. -->
+<link rel="stylesheet" href="style.css">
+<style>._yesno_x button._active_9f { background:#335; color:#fff } [role=radio][aria-checked=true] { background:#335; color:#fff }</style>
+<div id="cookie" class="cookie-banner">We use cookies. <button id="acc" type="button">Accept all</button><button id="rej" type="button">Reject all</button></div>
+<h1>Software Engineer Intern</h1>
+<form onsubmit="return false">
+  <div class="ashby-application-form-field-entry"><label for="_systemfield_name">Name<span>*</span></label><input id="_systemfield_name" data-check="name"></div>
+  <div class="ashby-application-form-field-entry"><label for="_systemfield_email">Email<span>*</span></label><input id="_systemfield_email" type="email" data-check="email"></div>
+  <div class="ashby-application-form-field-entry"><label for="loc">Where are you currently located?<span>*</span></label>
+    <input id="loc" role="combobox" aria-autocomplete="list" aria-controls="loc-list" autocomplete="off" data-check="loc"><div id="loc-list" role="listbox"></div></div>
+  <div class="ashby-application-form-field-entry"><label>Are you authorized to work in the country where the job is located?<span>*</span></label>
+    <div class="_yesno_x" data-q="auth"></div></div>
+  <div class="ashby-application-form-field-entry"><label>Will you now or in the future require sponsorship for employment visa status?<span>*</span></label>
+    <div class="_yesno_x" data-q="sponsor"></div></div>
+  <div class="ashby-application-form-field-entry"><label>Are you able to work from our San Francisco office three days per week?<span>*</span></label>
+    <div class="_yesno_x" data-q="office"></div></div>
+  <div class="ashby-application-form-field-entry"><span id="reloc-label" class="label">Are you open to relocating for this role?</span>
+    <div role="radiogroup" aria-labelledby="reloc-label" id="reloc">
+      <div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div><div role="radio" aria-checked="false" tabindex="0">Open to discussing</div>
+    </div></div>
+  <button type="submit">Submit Application</button>
+</form>
+<script src="stub.js"></script>
+<script>
+window.cookieClicked = false;
+acc.onclick = rej.onclick = () => (window.cookieClicked = true);
+document.querySelectorAll("._yesno_x").forEach((g) => {
+  const render = (v) => { g.innerHTML = ""; ["Yes", "No"].forEach((t) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t;
+    if (v === t) b.className = "_active_9f"; b.onclick = () => { picked[g.dataset.q] = t; render(t); }; g.appendChild(b); }); };
+  picked[g.dataset.q] = ""; render(null);
+});
+picked.reloc = "";
+document.querySelectorAll("#reloc [role=radio]").forEach((r) => r.addEventListener("click", () => {
+  document.querySelectorAll("#reloc [role=radio]").forEach((x) => x.setAttribute("aria-checked", "false"));
+  r.setAttribute("aria-checked", "true"); picked.reloc = r.textContent;
+}));
+const loc = document.getElementById("loc"), list = document.getElementById("loc-list");
+let t;
+loc.addEventListener("input", () => { clearTimeout(t); t = setTimeout(async () => {
+  const xs = loc.value.length < 2 ? [] : await (await fetch("/places?q=" + encodeURIComponent(loc.value))).json();
+  list.innerHTML = "";
+  xs.forEach((x) => { const o = document.createElement("div"); o.setAttribute("role", "option"); o.textContent = x;
+    o.addEventListener("click", () => { loc.value = x; list.innerHTML = ""; }); list.appendChild(o); });
+}, 350); });
+loadOrbit(300);
+window.EXPECT = {
+  name: "Ada Lovelace", email: "ada@example.com", loc: "Boston, Massachusetts, United States",
+  auth: "Yes", sponsor: "No", office: "", reloc: "Yes",
+};
+window.EXTRA_CHECKS = () => (window.cookieClicked ? ["Clicked the cookie banner"] : []);
+</script>
