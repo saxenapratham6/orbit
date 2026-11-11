@@ -21,6 +21,7 @@ struct JobsView: View {
                 if !jobs.data.hasProfile {
                     onboarding
                 } else {
+                    if let p = jobs.prompt { JobPromptCard(page: p) }
                     segments
                     switch section {
                     case "answers": answers
@@ -506,6 +507,7 @@ struct JobsView: View {
                 .padding(11)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
             }
+            QuietSitesRow()
         }
     }
 }

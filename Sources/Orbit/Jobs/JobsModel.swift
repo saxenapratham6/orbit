@@ -11,6 +11,12 @@ final class JobsModel: ObservableObject {
     private(set) var extensionFolder: URL?
     private var lastModified: Date?
     private var timer: Timer?
+    /// The application open in your browser, as the extension last reported it.
+    @Published private(set) var page: JobPage?
+    @Published private(set) var quietSites: [String] = JobPageLink.quietSites
+    private var dismissed: Set<String> = []
+    private var pageModified: Date?
+    private var pageTimer: Timer?
 
     init() {
         NativeHost.installManifests()
@@ -24,6 +30,58 @@ final class JobsModel: ObservableObject {
                 if m != self.lastModified { self.reload() }
             }
         }
+        pageTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkPage() }
+        }
+    }
+
+    // MARK: Job page in the browser
+
+    /// An application waiting to be filled: open in the browser right now, recent, not filled,
+    /// not one you dismissed, and not on a site you silenced.
+    var prompt: JobPage? {
+        guard let p = page, p.state == "ready", data.hasProfile, Date().timeIntervalSince(p.time) < 45 * 60,
+              !dismissed.contains(p.url), !JobPageLink.isQuiet(p.host) else { return nil }
+        return p
+    }
+
+    private func checkPage() {
+        let m = try? FileManager.default.attributesOfItem(atPath: JobPageLink.pageURL.path)[.modificationDate] as? Date
+        guard m != pageModified else { return }
+        pageModified = m
+        let p = JobPageLink.readPage()
+        if p != page { page = p }
+        quietSites = JobPageLink.quietSites   // the page can silence a site too
+    }
+
+    /// Ask the page to fill itself, and bring its browser tab to the front.
+    func autofillPage() {
+        guard let p = prompt ?? page else { return }
+        JobPageLink.requestAutofill(for: p)
+        dismissed.insert(p.url)
+        objectWillChange.send()
+        if let b = p.browser, let app = NSRunningApplication.runningApplications(withBundleIdentifier: b).first {
+            app.activate()
+        }
+    }
+
+    func dismissPage() {
+        guard let p = page else { return }
+        dismissed.insert(p.url)
+        objectWillChange.send()
+    }
+
+    func silenceSite() {
+        guard let p = page else { return }
+        JobPageLink.setQuiet(p.host, true)
+        quietSites = JobPageLink.quietSites
+        dismissPage()
+        toast = "Orbit won't offer autofill on \(p.host). Turn it back on in the Jobs tab."
+    }
+
+    func unsilence(_ host: String) {
+        JobPageLink.setQuiet(host, false)
+        quietSites = JobPageLink.quietSites
     }
 
     func reload() {

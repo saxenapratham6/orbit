@@ -138,4 +138,41 @@ check("an extra education block is left empty, not guessed", a["s2"]["action"] =
 check("split start month", a["s3"].get("value") == "September")
 check("split start year", a["s4"].get("value") == "2023")
 check("'Where are you currently located?' from profile", a["s5"].get("value") == "Boston, Massachusetts")
+
+# --- Job page prompt (Phase 4) ---
+site = "orbit-test-%d.example" % os.getpid()
+url = "https://%s/jobs/1" % site
+r = talk([{"type": "page", "state": "ready", "url": url, "company": "acme", "title": "Engineer", "fields": 12, "tabId": 41, "frameId": 0}])[0]
+check("job page reported: the page should ask", r.get("ask") is True)
+pg = json.load(open(os.path.join(tmp, "jobpage.json")))
+check("widget sees the open application", pg["url"] == url and pg["state"] == "ready" and pg["tabId"] == 41)
+check("only the address, company and title are kept", set(pg) <= {"url", "company", "title", "fields", "state", "tabId", "frameId", "browser", "time"})
+talk([{"type": "quiet", "site": site, "on": True}])
+r = talk([{"type": "page", "state": "ready", "url": url, "tabId": 41}])[0]
+check("silenced site: the page doesn't ask", r.get("ask") is False)
+talk([{"type": "quiet", "site": site, "on": False}])
+check("un-silenced site asks again", talk([{"type": "page", "state": "ready", "url": url, "tabId": 41}])[0].get("ask") is True)
+talk([{"type": "page", "state": "gone", "url": "https://other.example/x", "tabId": 99}])
+check("another tab closing doesn't clear it", json.load(open(os.path.join(tmp, "jobpage.json")))["state"] == "ready")
+talk([{"type": "page", "state": "gone", "url": url, "tabId": 41}])
+check("closing the tab clears it", json.load(open(os.path.join(tmp, "jobpage.json")))["state"] == "gone")
+check("non-web pages are refused", "error" in talk([{"type": "page", "url": "file:///etc/passwd"}])[0])
+
+# The widget's Autofill button reaches the page over the kept-open connection.
+import time
+p = subprocess.Popen([exe, origin], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+def write(m):
+    b = json.dumps(m).encode(); p.stdin.write(struct.pack("<I", len(b)) + b); p.stdin.flush()
+def read():
+    n = struct.unpack("<I", p.stdout.read(4))[0]; return json.loads(p.stdout.read(n))
+write({"type": "listen"}); check("listen acknowledged", read().get("ok") is True)
+req = os.path.join(tmp, "autofill-request.json")
+json.dump({"tabId": 41, "frameId": 2, "url": url, "time": time.time() - 60}, open(req + ".tmp", "w")); os.rename(req + ".tmp", req)
+time.sleep(1.2)
+check("a stale request is dropped, not acted on", not os.path.exists(req))
+json.dump({"tabId": 41, "frameId": 2, "url": url, "time": time.time()}, open(req + ".tmp", "w")); os.rename(req + ".tmp", req)
+m = read()
+check("the widget's request reaches the extension", m.get("type") == "autofill" and m.get("tabId") == 41 and m.get("frameId") == 2)
+check("...exactly once", not os.path.exists(req))
+p.stdin.close(); p.wait(timeout=5)
 print("ALL BRIDGE TESTS PASSED")

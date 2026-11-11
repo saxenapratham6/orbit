@@ -94,7 +94,12 @@ A personal take on application autofill tools like Simplify, written from scratc
    profile, and keeps the original file to upload on applications.
 2. In Chrome, Brave, Edge or Arc: open the extensions page, turn on Developer mode, and drag the
    **Orbit Browser Extension** folder onto it (the Jobs tab has buttons for both).
-3. On an application page, click **Orbit autofill** (bottom right), or the Orbit toolbar button on any other site.
+3. On an application page Orbit asks **"Autofill this application?"** (bottom right). The widget on your desktop asks
+   too: the bubble gets a lime dot and an **Autofill** callout (the pill and the Jobs tab show it as well); clicking it
+   brings the browser tab forward and fills it. **Not now** dismisses it for that page; **Don't ask on this site**
+   silences that site (the Jobs tab's Applied section lists silenced sites so you can turn them back on). The small
+   **Orbit autofill** button stays on the page either way, and the toolbar button works on any other site.
+   The widget only learns the page's address, company and title, never what's in the form.
 
 **How a field gets its answer**, in order:
 1. **Profile rules:** short factual labels (name, email, phone, links, address, location, school, degree, GPA, current role).

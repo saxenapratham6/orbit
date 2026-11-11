@@ -76,7 +76,11 @@ enum NativeHost {
         }
     }
 
+    private static let outLock = NSLock()
+    private static var listening = false
+
     private static func send(_ obj: [String: Any]) {
+        outLock.lock(); defer { outLock.unlock() }
         var data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
         // Chrome drops host messages over 1 MB.
         if data.count > 1_000_000 { data = Data(#"{"error":"Reply too large (is your resume file over ~700 KB?)."}"#.utf8) }
@@ -95,6 +99,15 @@ enum NativeHost {
                     "hasResume": !d.resumeName.isEmpty, "answers": d.answers.count]
         case "fill":
             return ["answers": try fill(msg)]
+        case "page":
+            return try page(msg)
+        case "quiet":
+            JobPageLink.setQuiet(msg["site"] as? String ?? "", msg["on"] as? Bool ?? true)
+            return ["ok": true]
+        case "listen":
+            // The extension keeps one connection open so the widget can say "autofill that page".
+            startListening()
+            return ["ok": true]
         case "save":
             return try save(msg["items"] as? [[String: Any]] ?? [])
         case "forget":
@@ -127,6 +140,41 @@ enum NativeHost {
         #endif
         default:
             throw JobsError("Unknown request.")
+        }
+    }
+
+    /// The extension reports the application page you're on; the widget uses it to offer autofill.
+    /// Replies whether the page itself should ask (you haven't silenced this site and have a profile).
+    private static func page(_ msg: [String: Any]) throws -> [String: Any] {
+        let url = String((msg["url"] as? String ?? "").prefix(2000))
+        guard let host = URL(string: url)?.host, url.hasPrefix("http") else { throw JobsError("Not a web page.") }
+        let tabId = msg["tabId"] as? Int ?? -1, frameId = msg["frameId"] as? Int ?? 0
+        let state = ["ready", "filled", "gone"].contains(msg["state"] as? String ?? "") ? msg["state"] as! String : "ready"
+        if state == "gone" {
+            // Only clear it if it's still the page that went away.
+            if let cur = JobPageLink.readPage(), cur.tabId == tabId, cur.url == url {
+                var gone = cur; gone.state = "gone"; gone.time = Date(); JobPageLink.writePage(gone)
+            }
+            return ["ok": true]
+        }
+        let d = try JobsStore.load()
+        JobPageLink.writePage(JobPage(url: url, company: String((msg["company"] as? String ?? "").prefix(120)),
+                                      title: String((msg["title"] as? String ?? "").prefix(200)), fields: msg["fields"] as? Int ?? 0,
+                                      state: state, tabId: tabId, frameId: frameId, browser: JobPageLink.parentBrowser()))
+        return ["ok": true, "ask": d.hasProfile && !JobPageLink.isQuiet(host), "hasProfile": d.hasProfile]
+    }
+
+    private static func startListening() {
+        guard !listening else { return }
+        listening = true
+        try? FileManager.default.removeItem(at: JobPageLink.requestURL) // never act on a stale request
+        Thread.detachNewThread {
+            while true {
+                if let r = JobPageLink.takeRequest() {
+                    send(["type": "autofill", "tabId": r.tabId, "frameId": r.frameId, "url": r.url])
+                }
+                Thread.sleep(forTimeInterval: 0.4)
+            }
         }
     }
 

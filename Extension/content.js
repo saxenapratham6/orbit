@@ -562,7 +562,19 @@
                  display:flex; gap:8px; align-items:center; } .learned span { flex:1; } .learned a { color:#b3f273; cursor:pointer; font-weight:700; }
       .row { display:flex; gap:8px; margin-top:10px; } .legend { color:#ffffff80; font-size:11px; margin-top:10px; line-height:1.5; }
       b.g { color:#8ee05a; } b.y { color:#ffd166; } b.o { color:#ffb86b; }
+      .ask { width:300px; background:#121214; color:#fff; border:1px solid #ffffff1f; border-radius:22px; padding:14px;
+             box-shadow:0 12px 36px #00000080; font-size:13px; animation: rise .28s cubic-bezier(.2,.9,.3,1.2); }
+      .ask .t { font-weight:700; font-size:14px; } .ask .s { color:#ffffffa6; margin:4px 0 12px; line-height:1.4; }
+      .ask .row { margin-top:8px; } .ask a { color:#ffffff80; font-size:11px; cursor:pointer; display:block; text-align:center; margin-top:10px; }
+      @keyframes rise { from { transform: translateY(14px) scale(.96); opacity:0; } to { transform:none; opacity:1; } }
     </style>
+    <div class="ask" id="ask" hidden>
+      <div class="head">${LOGO}<span class="t">Autofill this application?</span><div class="x" id="askClose">✕</div></div>
+      <div class="s" id="askSub">Orbit has your profile ready. You review everything before sending.</div>
+      <button class="main" id="askGo">Autofill</button>
+      <div class="row"><button class="ghost" id="askLater">Not now</button></div>
+      <a id="askQuiet">Don't ask on this site</a>
+    </div>
     <div class="pill" id="pill">${LOGO}Orbit autofill</div>
     <div class="card" id="card" hidden>
       <div class="head">${LOGO}<span>Orbit</span><div class="x" id="close">✕</div></div>
@@ -582,10 +594,20 @@
 
   function show(open) {
     if (!host.isConnected) document.documentElement.appendChild(host);
-    $("card").hidden = !open; $("pill").hidden = open;
+    $("card").hidden = !open; $("pill").hidden = open; $("ask").hidden = true;
+  }
+  function showAsk() {
+    if (!host.isConnected) document.documentElement.appendChild(host);
+    $("ask").hidden = false; $("card").hidden = true; $("pill").hidden = true;
   }
   $("pill").onclick = () => show(true);
   $("close").onclick = () => show(false);
+  $("askClose").onclick = $("askLater").onclick = () => show(false);
+  $("askGo").onclick = () => { show(true); autofill(); };
+  $("askQuiet").onclick = async () => {
+    await send({ type: "quiet", site: location.hostname, on: true });
+    show(false);
+  };
 
   const jobInfo = () => {
     const site = document.querySelector('meta[property="og:site_name"]');
@@ -633,6 +655,14 @@
     return res;
   }
 
+  // Tell Orbit which application is open (and whether it's been filled), so the widget can offer to fill it.
+  let pageState = "ready";
+  const reportPage = (state) => {
+    if (state) pageState = state;
+    const j = jobInfo();
+    return send({ type: "page", state: pageState, url: j.url, company: j.company, title: j.title, fields: fields.size });
+  };
+
   async function autofill() {
     if (busy) return;
     busy = true;
@@ -676,6 +706,7 @@
       $("actions").hidden = false; $("legend").hidden = false;
       renderAsks(total.asks);
     } finally {
+      reportPage("filled");
       snapshot();
       learning = true;
       busy = false;
@@ -824,8 +855,23 @@
   // When you submit, quietly remember your answers and log the application.
   document.addEventListener("submit", () => { rememberPage(true); send({ type: "applied", job: jobInfo() }); }, true);
 
+  // The Orbit widget's "Autofill" button arrives here (relayed by the extension's background).
+  chrome.runtime.onMessage.addListener((m, sender) => {
+    if (sender.id !== chrome.runtime.id || !m || m.type !== "orbit-autofill") return;
+    show(true);
+    autofill();
+  });
+
   window.__orbit = { show, collect, autofill, _fields: () => fields, _learnSweep: learnSweep };
   // Appear on its own only where there's a real form; the toolbar button forces it anywhere.
   const hasForm = collect().size >= 3;
-  if (window.__orbitForce ? (hasForm || window.top === window) : hasForm) show(!!window.__orbitForce);
+  if (window.__orbitForce) {
+    if (hasForm || window.top === window) show(true);
+  } else if (hasForm) {
+    show(false);
+    // On an application form: ask whether to fill it (unless you silenced this site), and let the widget know.
+    reportPage("ready").then((r) => { if (r && r.ask && !busy && pageState === "ready" && $("card").hidden) showAsk(); });
+    addEventListener("pagehide", () => reportPage("gone"));
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") reportPage(); });
+  }
 })();

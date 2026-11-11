@@ -114,6 +114,7 @@ struct BubbleView: View {
     @EnvironmentObject var state: PanelState
     @EnvironmentObject var engine: ReminderEngine
     @EnvironmentObject var vault: VaultModel
+    @EnvironmentObject var jobs: JobsModel
     let dropHover: Bool
     @State private var revealed = false
     @State private var overBubble = false
@@ -125,10 +126,19 @@ struct BubbleView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if state.opensLeft { tray; bubble } else { bubble; tray }
+            if state.opensLeft { side; bubble } else { bubble; side }
         }
         .padding(Layout.bubblePadding)
+        .animation(.spring(response: 0.38, dampingFraction: 0.72), value: jobs.prompt?.url)
         .onChange(of: dropHover) { _, h in if h { open() } else { scheduleClose() } }
+    }
+
+    /// The shortcut tray, or (when an application is open in your browser) "Autofill …?".
+    private var side: some View {
+        ZStack(alignment: state.opensLeft ? .trailing : .leading) {
+            tray
+            if let p = jobs.prompt, !revealed { BubbleJobCallout(page: p) }
+        }
     }
 
     private var upcoming: Int {
@@ -158,6 +168,12 @@ struct BubbleView: View {
                     .padding(.horizontal, 5).padding(.vertical, 2)
                     .background(Capsule().fill(Color.red))
                     .offset(x: 2, y: -2)
+            }
+            if jobs.prompt != nil {
+                Circle().fill(Theme.lime).frame(width: 11, height: 11)
+                    .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .help("A job application is open in your browser")
             }
         }
         .contentShape(Circle())
@@ -247,6 +263,7 @@ struct WidgetMenu: View {
 struct PillView: View {
     @EnvironmentObject var state: PanelState
     @EnvironmentObject var engine: ReminderEngine
+    @EnvironmentObject var jobs: JobsModel
 
     var body: some View {
         HStack(spacing: 12) {
@@ -254,7 +271,11 @@ struct PillView: View {
             .onTapGesture { state.open(.reminders) }
 
             VStack(alignment: .leading, spacing: 2) {
-                if let next = engine.nextUp {
+                if let p = jobs.prompt {
+                    Text("Autofill \(p.displayCompany)?").font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(p.displayTitle.isEmpty ? "Application open in your browser" : p.displayTitle)
+                        .font(.system(size: 11)).foregroundStyle(Color.dim).lineLimit(1)
+                } else if let next = engine.nextUp {
                     Text(next.title).font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
                     Text(next.due.map { $0.formatted(.relative(presentation: .named)) } ?? next.source)
                         .font(.system(size: 11)).foregroundStyle(Color.dim).lineLimit(1)
@@ -265,7 +286,11 @@ struct PillView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ForEach([Tab.files, .vault, .reminders], id: \.self) { tab in
+            if jobs.prompt != nil {
+                Button("Fill") { jobs.autofillPage() }.buttonStyle(ChipButtonStyle(tint: Theme.lime))
+                    .contextMenu { Button("Not Now") { jobs.dismissPage() }; Button("Don't Ask on This Site") { jobs.silenceSite() } }
+            }
+            ForEach(jobs.prompt != nil ? [Tab.jobs, .reminders] : [Tab.files, .vault, .reminders], id: \.self) { tab in
                 Button { state.open(tab) } label: {
                     Image(systemName: tab.icon).font(.system(size: 14, weight: .medium))
                         .foregroundStyle(tab.tint)
