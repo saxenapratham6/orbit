@@ -24,8 +24,26 @@ struct JobsData: Codable {
     var applications: [JobApplication] = []
     var resumeName = ""
     var resumeText = ""
+    /// Free-form facts you've told Orbit ("US citizen, open to relocating, available June 2027").
+    var notes = ""
+    /// Longer written answers you've submitted before. Never reused verbatim; the AI adapts them.
+    var essays: [SavedAnswer] = []
 
     var hasProfile: Bool { !profile.firstName.isEmpty || !profile.email.isEmpty }
+
+    init() {}
+
+    // Decoded field by field so files written by older versions (without newer fields) still open.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try c.decodeIfPresent(ResumeProfile.self, forKey: .profile) ?? ResumeProfile()
+        answers = try c.decodeIfPresent([SavedAnswer].self, forKey: .answers) ?? []
+        applications = try c.decodeIfPresent([JobApplication].self, forKey: .applications) ?? []
+        resumeName = try c.decodeIfPresent(String.self, forKey: .resumeName) ?? ""
+        resumeText = try c.decodeIfPresent(String.self, forKey: .resumeText) ?? ""
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        essays = try c.decodeIfPresent([SavedAnswer].self, forKey: .essays) ?? []
+    }
 }
 
 /// Your job profile, saved answers, applications and resume file, encrypted at rest with
@@ -114,6 +132,16 @@ enum JobsStore {
                 data.answers.insert(SavedAnswer(question: item.question, answer: item.answer), at: 0)
             }
         }
+    }
+
+    /// Keep a longer written answer as material for future drafts (newest first, same question replaced).
+    static func rememberEssays(_ items: [(question: String, answer: String)], in data: inout JobsData) {
+        for item in items {
+            let n = FormMatcher.normalize(item.question)
+            data.essays.removeAll { FormMatcher.normalize($0.question) == n }
+            data.essays.insert(SavedAnswer(question: item.question, answer: item.answer), at: 0)
+        }
+        data.essays = Array(data.essays.prefix(40))
     }
 
     static func eraseAll() {

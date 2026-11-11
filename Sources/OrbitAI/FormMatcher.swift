@@ -157,6 +157,16 @@ public enum FormMatcher {
         if has("veteran|military service|armed forces") { return "veteran" }
         if has("disabilit") { return "disability" }
         if has("sponsor") && has("visa|immigration|work authorization|employment|require|need") { return "sponsorship" }
+        // Work authorization depends on the country, so only the US wording is treated as one topic.
+        if has("authoriz|eligible to work|legally (work|able|permitted)|right to work|legal right") && has("united states|\\bu s\\b|\\busa?\\b") { return "us-authorization" }
+        if has("at least 18|18 years|over 18|18 or older|legal age") { return "adult" }
+        if has("how did you (hear|find|learn)|where did you (hear|find|learn)|source of (referral|application)") { return "source" }
+        if has("relocat") { return "relocation" }
+        if has("notice period|how much notice") { return "notice" }
+        if has("(salary|compensation|pay|base) (expectation|requirement|range)|(expected|desired) (salary|compensation|pay|base)|salary expectations") { return "salary" }
+        if has("security clearance") { return "clearance" }
+        if has("non compete|noncompete|non solicit|restrictive covenant") { return "noncompete" }
+        if has("(earliest|available|when can you) (to )?start|start date|availability to start") { return "start" }
         return nil
     }
 

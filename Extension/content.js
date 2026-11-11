@@ -86,6 +86,10 @@
       }
       const id = "f" + fields.size;
       const f = { els: [el], type, label: labelFor(el), options: [], required: el.required || el.getAttribute("aria-required") === "true" };
+      // Format hints the form shows ("MM/DD/YYYY", helper text under the field).
+      const help = (el.getAttribute("aria-describedby") || "").split(/\s+/).map((id) => (document.getElementById(id) || {}).textContent || "").join(" ");
+      f.placeholder = clean([el.getAttribute("placeholder"), help].filter(Boolean).join(" · ")).slice(0, 200);
+      if (f.placeholder === f.label || /^select/i.test(f.placeholder)) f.placeholder = "";
       if (type === "select") f.options = [...el.options].map((o) => clean(o.textContent)).filter((t) => t && !/^(select|choose|please select|--)/i.test(t));
       // Custom dropdowns (react-select and friends): a tiny text input inside a styled "control".
       if (type !== "select" && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.closest('[class*="select__control"]'))) {
@@ -325,7 +329,7 @@
     await probeCombos();
     // A custom dropdown with known options is a choice question: one answer, or several for "all that apply".
     const kind = (f) => (f.combo && f.options.length ? (f.multi ? "checkbox" : "select") : f.type);
-    const payload = [...fields].map(([id, f]) => ({ id, label: f.label, type: kind(f), options: f.options, required: f.required, maxLength: f.maxLength }));
+    const payload = [...fields].map(([id, f]) => ({ id, label: f.label, type: kind(f), options: f.options, required: f.required, maxLength: f.maxLength, placeholder: f.placeholder || undefined }));
     if (!payload.length) { status("No form fields found on this page.", true); $("go").disabled = false; return; }
     status(`Filling ${payload.length} fields… (AI answers can take a few seconds)`);
     const r = await send({ type: "fill", fields: payload, job: jobInfo() });
@@ -383,11 +387,12 @@
     box.appendChild(btn);
   }
 
-  // Learn from what's on the page. Long free-text answers are specific to one company, so they're not kept.
+  // Learn from what's on the page. Short answers are reused directly; longer written answers are
+  // kept as material for future drafts (Orbit sorts them by length).
   async function rememberPage(quiet) {
     collect();
-    const items = [...fields.values()].filter((f) => f.type !== "file" && f.type !== "textarea")
-      .map((f) => ({ question: f.label, answer: currentValue(f), type: f.type })).filter((i) => i.question && i.answer && i.answer.length <= 300);
+    const items = [...fields.values()].filter((f) => f.type !== "file")
+      .map((f) => ({ question: f.label, answer: currentValue(f), type: f.type })).filter((i) => i.question && i.answer && i.answer.length <= 5000);
     if (!items.length) return;
     const r = await send({ type: "save", items });
     if (!quiet) status(r.error ? r.error : `Saved ${r.saved} new answer${r.saved === 1 ? "" : "s"} for next time.`, !!r.error);

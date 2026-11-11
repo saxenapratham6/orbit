@@ -93,4 +93,9 @@ r = talk([{"type": "resume"}])[0]
 check("resume returned to the extension", r.get("name") == "resume.pdf" and r.get("base64") == "JVBERi10ZXN0")
 check("unknown message type rejected", "error" in talk([{"type": "vault"}])[0])
 check("no message type can reach the vault", "error" in talk([{"type": "get", "name": "OPENAI_API_KEY"}])[0])
+essay = "I built a retrieval pipeline that cut support response time by 40 percent. " * 6
+r = talk([{"type": "save", "items": [{"question": "Why do you want to work at Acme?", "answer": essay, "type": "textarea"}]}])[0]
+check("long written answer is kept", r.get("saved") == 1)
+a = {x["id"]: x for x in talk([{"type": "fill", "job": {}, "fields": [dict(id="e1", label="Why do you want to work at Acme?", type="textarea")]}])[0]["answers"]}
+check("...as writing material, not pasted back verbatim", a["e1"]["action"] != "fill" or a["e1"].get("value") != essay)
 print("ALL BRIDGE TESTS PASSED")

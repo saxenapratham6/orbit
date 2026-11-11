@@ -105,6 +105,35 @@ final class FormMatcherTests: XCTestCase {
         XCTAssertNil(FormMatcher.savedAnswer(label: "I identify as:", saved: saved))
     }
 
+    func testMoreTopicsCarryAcross() {
+        let saved = [(question: "Are you legally authorized to work in the United States?", answer: "Yes"),
+                     (question: "How did you hear about us?", answer: "LinkedIn"),
+                     (question: "What are your salary expectations?", answer: "$130,000"),
+                     (question: "Are you willing to relocate?", answer: "Yes"),
+                     (question: "What is your earliest start date?", answer: "June 2027")]
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Are you currently eligible to work legally in the United States of America?", saved: saved), "Yes")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Where did you find this job posting?", saved: saved), "LinkedIn")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Desired salary", saved: saved), "$130,000")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "Would you be open to relocating for this role?", saved: saved), "Yes")
+        XCTAssertEqual(FormMatcher.savedAnswer(label: "When are you available to start?", saved: saved), "June 2027")
+        // A different country's authorization is a different question.
+        XCTAssertNil(FormMatcher.savedAnswer(label: "Are you legally authorized to work in Canada?", saved: saved))
+    }
+
+    func testDerivedFacts() {
+        var p = ResumeProfile()
+        var a = Experience(); a.company = "A"; a.title = "Intern"; a.startDate = "2024-06"; a.endDate = "2024-12"
+        var b = Experience(); b.company = "B"; b.title = "Engineer"; b.startDate = "2025-01"; b.current = true
+        p.experience = [b, a]
+        var e = Education(); e.degree = "BS"; e.field = "CS"; e.school = "UCSD"; e.endDate = "2027-06"
+        p.education = [e]
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM"
+        let d = JobsAI.derivedFacts(p, today: f.date(from: "2026-01")!)
+        XCTAssertEqual(d["total_months_of_work_experience"] as? Int, 18)
+        XCTAssertEqual(d["most_recent_role"] as? String, "Engineer at B")
+        XCTAssertEqual(d["currently_a_student"] as? Bool, true)
+    }
+
     func testWorthSaving() {
         XCTAssertTrue(FormMatcher.worthSaving(label: "Expected salary", answer: "90000", type: "text"))
         XCTAssertFalse(FormMatcher.worthSaving(label: "Password", answer: "x", type: "password"))

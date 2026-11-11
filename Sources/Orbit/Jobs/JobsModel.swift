@@ -85,6 +85,14 @@ final class JobsModel: ObservableObject {
 
     // MARK: Answers / applications
 
+    func saveNotes(_ text: String) {
+        let t = String(text.prefix(4000))
+        update { $0.notes = t }
+        toast = "Saved. Orbit will use this on every application."
+    }
+
+    func deleteEssay(_ e: SavedAnswer) { update { $0.essays.removeAll { $0.id == e.id } } }
+
     func saveAnswer(question: String, answer: String) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines), a = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !a.isEmpty else { return }

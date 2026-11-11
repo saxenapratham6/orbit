@@ -12,6 +12,8 @@ struct JobsView: View {
     @State private var editBasics = false
     @State private var confirmErase = false
     @State private var dropHover = false
+    @State private var notesDraft: String?
+    @State private var showAllCommon = false
 
     var body: some View {
         ScrollView {
@@ -158,6 +160,8 @@ struct JobsView: View {
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.hero)
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.lime.opacity(0.22))))
 
+            aboutYou
+
             // Browser setup
             VStack(alignment: .leading, spacing: 10) {
                 Label("Browser autofill", systemImage: "globe").font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -244,6 +248,94 @@ struct JobsView: View {
         }
     }
 
+    // MARK: About you and common questions
+
+    private var aboutYou: some View {
+        let saved = jobs.data.notes
+        let text = notesDraft ?? saved
+        return VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "About you", icon: "text.quote", tint: Theme.lime)
+            Text("Facts your resume doesn't say. Orbit treats these as true on every application.")
+                .font(.system(size: 10)).foregroundStyle(Color.dim)
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("e.g. US citizen, no sponsorship needed. Open to relocating anywhere in the US. Graduating May 2027, available from June 2027. Targeting $130–150k base. Prefer hybrid. Heard about most roles on LinkedIn.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.tone(0.35))
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: Binding(get: { text }, set: { notesDraft = $0 }))
+                    .font(.system(size: 11))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 5).padding(.vertical, 4)
+                    .frame(minHeight: 74, maxHeight: 140)
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.control))
+            if let d = notesDraft, d != saved {
+                HStack {
+                    Spacer()
+                    Button("Cancel") { notesDraft = nil }
+                    Button("Save") { jobs.saveNotes(d); notesDraft = nil }.buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint))
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
+    }
+
+    /// Questions nearly every application asks. Answer once; Orbit maps them onto each form's wording.
+    private static let common: [(q: String, options: [String])] = [
+        ("Are you legally authorized to work in the United States?", ["Yes", "No"]),
+        ("Will you now or in the future require visa sponsorship?", ["Yes", "No"]),
+        ("Are you at least 18 years old?", ["Yes", "No"]),
+        ("What are your salary expectations?", []),
+        ("What is your earliest start date?", []),
+        ("Are you willing to relocate?", ["Yes", "No", "Depends on location"]),
+        ("How did you hear about this job?", ["LinkedIn", "Company website", "Referral", "Handshake", "Indeed", "Job fair"]),
+        ("What is your notice period?", []),
+        ("Do you have an active security clearance?", ["No", "Yes"]),
+        ("Are you subject to a non-compete or non-solicitation agreement?", ["No", "Yes"]),
+        ("What is your gender?", ["Male", "Female", "Non-binary", "Prefer not to say"]),
+        ("Are you Hispanic or Latino?", ["No", "Yes", "Prefer not to say"]),
+        ("What is your race?", ["Asian", "White", "Black or African American", "Hispanic or Latino",
+                                "Native Hawaiian or Pacific Islander", "American Indian or Alaska Native", "Two or more races", "Prefer not to say"]),
+        ("What is your veteran status?", ["I am not a veteran", "I am a veteran", "Prefer not to say"]),
+        ("Do you have a disability?", ["No", "Yes", "Prefer not to say"]),
+        ("What is your sexual orientation?", ["Heterosexual", "Gay or Lesbian", "Bisexual", "Prefer not to say"]),
+        ("What are your pronouns?", ["He/Him", "She/Her", "They/Them", "Prefer not to say"]),
+    ]
+
+    private func commonAnswer(_ q: String) -> String? {
+        FormMatcher.savedAnswer(label: q, saved: jobs.data.answers.map { (question: $0.question, answer: $0.answer) })
+    }
+
+    private var commonQuestions: some View {
+        let missing = Self.common.filter { commonAnswer($0.q) == nil }
+        let shown = showAllCommon ? Self.common : missing
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionHeader(title: "Common questions", icon: "checklist.checked", tint: Theme.lime)
+                Spacer()
+                Text(missing.isEmpty ? "All answered" : "\(Self.common.count - missing.count) of \(Self.common.count) answered")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(missing.isEmpty ? Theme.lime : Color.dim)
+            }
+            if shown.isEmpty {
+                Text("Orbit can answer all the usual questions without asking you.").font(.system(size: 11)).foregroundStyle(Color.dim)
+            }
+            ForEach(shown, id: \.q) { item in
+                CommonQuestionRow(question: item.q, options: item.options, current: commonAnswer(item.q)) { answer in
+                    jobs.saveAnswer(question: item.q, answer: answer)
+                }
+            }
+            Button(showAllCommon ? "Show only unanswered" : "Review all \(Self.common.count)") { showAllCommon.toggle() }
+                .buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.dim)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.card))
+    }
+
     /// An icon and colour for what a saved question is about.
     private func look(for question: String) -> (String, Color) {
         switch FormMatcher.topic(question) {
@@ -265,6 +357,7 @@ struct JobsView: View {
 
     private var answers: some View {
         VStack(alignment: .leading, spacing: 10) {
+            commonQuestions
             VStack(alignment: .leading, spacing: 8) {
                 SectionHeader(title: "Add an answer", icon: "plus", tint: Tab.jobs.tint)
                 TextField("Question, e.g. “Do you require sponsorship?”", text: $newQ).textFieldStyle(OrbitFieldStyle())
@@ -329,6 +422,26 @@ struct JobsView: View {
                 .padding(11)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Theme.card))
+            }
+            if !jobs.data.essays.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeader(title: "Your past written answers", icon: "doc.text", tint: Tab.jobs.tint)
+                    Text("Orbit learns your voice and real details from these. It adapts them; it never pastes them.")
+                        .font(.system(size: 10)).foregroundStyle(Color.dim)
+                    ForEach(jobs.data.essays.prefix(12)) { e in
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(e.question).font(.system(size: 10, weight: .medium)).foregroundStyle(Color.dim).lineLimit(2)
+                                Text(e.answer).font(.system(size: 11)).lineLimit(3)
+                            }
+                            Spacer(minLength: 4)
+                            IconButton(icon: "trash", tint: Theme.bad, help: "Forget") { jobs.deleteEssay(e) }
+                        }
+                        .padding(9)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+                    }
+                }
+                .padding(.top, 6)
             }
         }
     }
@@ -410,5 +523,74 @@ struct ChipButtonStyle: ButtonStyle {
             .foregroundStyle(primary ? Theme.onAccent : Theme.ink)
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+/// One standard question: tap an option (or type) to save it. Shows the current answer when there is one.
+struct CommonQuestionRow: View {
+    let question: String
+    let options: [String]
+    let current: String?
+    let onSave: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(question).font(.system(size: 11, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if let current { Text(current).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.lime).lineLimit(1) }
+            }
+            if options.isEmpty {
+                HStack(spacing: 6) {
+                    TextField(current ?? "Your answer", text: $text).textFieldStyle(OrbitFieldStyle()).onSubmit(save)
+                    Button("Save", action: save).buttonStyle(ChipButtonStyle(tint: Tab.jobs.tint)).disabled(text.isEmpty)
+                }
+            } else {
+                FlowRow(spacing: 5) {
+                    ForEach(options, id: \.self) { o in
+                        let on = current.map { FormMatcher.bestOption($0, options: [o]) == o || $0 == o } ?? false
+                        Button(o) { onSave(o) }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(Capsule().fill(on ? Theme.lime : Theme.control))
+                            .foregroundStyle(on ? Theme.onAccent : Theme.ink)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.card))
+    }
+
+    private func save() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        onSave(t); text = ""
+    }
+}
+
+/// Lays children out left to right, wrapping onto new lines.
+struct FlowRow: SwiftUI.Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += line + spacing; line = 0 }
+            x += s.width + spacing; line = max(line, s.height)
+        }
+        return CGSize(width: width, height: y + line)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + s.width > bounds.maxX { x = bounds.minX; y += line + spacing; line = 0 }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(s))
+            x += s.width + spacing; line = max(line, s.height)
+        }
     }
 }

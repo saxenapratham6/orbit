@@ -96,16 +96,21 @@ enum NativeHost {
         case "fill":
             return ["answers": try fill(msg)]
         case "save":
-            let items = (msg["items"] as? [[String: Any]] ?? []).compactMap { i -> (question: String, answer: String)? in
-                guard let q = i["question"] as? String, let a = i["answer"] as? String,
-                      FormMatcher.worthSaving(label: q, answer: a, type: i["type"] as? String ?? "text") else { return nil }
-                return (String(q.prefix(400)), String(a.prefix(6000)))
+            var short: [(question: String, answer: String)] = []
+            var long: [(question: String, answer: String)] = []
+            for i in msg["items"] as? [[String: Any]] ?? [] {
+                guard let q = i["question"] as? String, let a = i["answer"] as? String else { continue }
+                let type = i["type"] as? String ?? "text"
+                guard FormMatcher.worthSaving(label: q, answer: a, type: type) else { continue }
+                let item = (question: String(q.prefix(400)), answer: String(a.prefix(6000)))
+                // Long free-text is specific to one application: keep it as writing material, not as a reusable answer.
+                if type == "textarea" || a.count > 300 { long.append(item) } else { short.append(item) }
             }
             // Profile basics already live in the profile; don't duplicate them as "answers".
             let d = try JobsStore.load()
-            let fresh = items.filter { FormMatcher.profileValue(label: $0.question, profile: d.profile) == nil }
-            try JobsStore.mutate { JobsStore.remember(fresh, in: &$0) }
-            return ["ok": true, "saved": fresh.count]
+            let fresh = short.filter { FormMatcher.profileValue(label: $0.question, profile: d.profile) == nil }
+            try JobsStore.mutate { JobsStore.remember(fresh, in: &$0); JobsStore.rememberEssays(long, in: &$0) }
+            return ["ok": true, "saved": fresh.count + long.count]
         case "applied":
             let job = msg["job"] as? [String: Any] ?? [:]
             let url = job["url"] as? String ?? ""
@@ -141,6 +146,10 @@ enum NativeHost {
                               options: (f["options"] as? [String] ?? []).prefix(300).map { String($0.prefix(200)) },
                               required: f["required"] as? Bool ?? false, maxLength: f["maxLength"] as? Int)
         }
+        let placeholders = Dictionary((msg["fields"] as? [[String: Any]] ?? []).compactMap { f -> (String, String)? in
+            guard let id = f["id"] as? String, let ph = f["placeholder"] as? String, !ph.isEmpty else { return nil }
+            return (id, String(ph.prefix(200)))
+        }, uniquingKeysWith: { a, _ in a })
         let saved = data.answers.map { (question: $0.question, answer: $0.answer) }
         var out: [[String: Any]] = []
         var forAI: [FieldQuery] = []
@@ -180,6 +189,7 @@ enum NativeHost {
             // You've answered this, but no option matched by rule: let the AI pick the option that means the same.
             var q = f
             q.hint = known
+            q.placeholder = placeholders[f.id]
             forAI.append(q)
         }
 
@@ -187,13 +197,14 @@ enum NativeHost {
             var answers: [FieldAnswer] = []
             var aiError: String?
             if let config = aiConfig() {
-                let profileJSON = String(decoding: (try? JSONEncoder().encode(data.profile)) ?? Data(), as: UTF8.self)
+                let context = JobsAI.Context(profile: data.profile, resumeText: data.resumeText, notes: data.notes, saved: saved,
+                                             essays: data.essays.map { (question: $0.question, answer: $0.answer) })
                 let ctx = JobContext(url: job["url"] as? String ?? "", title: job["title"] as? String ?? "",
                                      company: job["company"] as? String ?? "", text: job["text"] as? String ?? "")
                 let done = DispatchSemaphore(value: 0)
                 let pending = forAI
                 Task.detached {
-                    do { answers = try await JobsAI.answer(fields: pending, profileJSON: profileJSON, saved: saved, job: ctx, config: config) }
+                    do { answers = try await JobsAI.answer(fields: pending, context: context, job: ctx, config: config) }
                     catch { aiError = error.localizedDescription }
                     done.signal()
                 }

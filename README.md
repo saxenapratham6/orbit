@@ -99,9 +99,11 @@ A personal take on application autofill tools like Simplify, written from scratc
 **How a field gets its answer**, in order:
 1. **Profile rules:** short factual labels (name, email, phone, links, address, school, degree, GPA, current role).
 2. **Your saved answers:** the same or nearly the same question you've answered before.
-3. **AI:** for what's left, using only your profile, saved answers and the job description. It drafts open-ended answers
-   and is told to *ask* instead of guess for anything factual it doesn't know: work authorization, sponsorship,
-   demographics, salary, dates.
+3. **AI:** for what's left. It gets your full resume text, facts you wrote in **About you**, your saved answers,
+   your past written answers (to learn your voice), facts calculated from your resume (years of experience,
+   whether you're a student), the full job description, and each field's format hints. It infers what your
+   resume settles, drafts written answers tied to the actual job, and is told to *ask* instead of guess for
+   personal facts it can't know: work authorization, sponsorship, demographics, salary, start date.
 4. **You:** unanswered questions appear in the in-page panel. Answer once and Orbit fills the field and remembers it.
 
 Filled fields are outlined green, AI drafts yellow, and fields that need you orange. Orbit also remembers answers you type
@@ -120,7 +122,11 @@ password fields, and leaves consent checkboxes for you. Submitted applications a
 (Greenhouse and many others, including multi-select and search-as-you-type) are handled. Orbit opens each custom
 dropdown briefly to read its options. Other custom widgets (Workday's button-style dropdowns) aren't handled yet.
 
-**Tests:** `./test-bridge.sh` (22 checks over the real bridge protocol) and `swift test` (label rules, option matching, saved answers).
+**Common questions:** the Answers section lists the questions nearly every application asks (authorization,
+sponsorship, salary, start date, relocation, demographics and more). Answer them once and Orbit maps them onto
+each form's wording.
+
+**Tests:** `./test-bridge.sh` (checks over the real bridge protocol) and `swift test` (label rules, option matching, saved answers).
 
 ## Reminders
 
