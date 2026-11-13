@@ -354,6 +354,12 @@ enum NativeHost {
             forAI.append(q)
         }
 
+        // First step of a fill: answer from rules only and tell the page which fields still need the AI,
+        // so everything Orbit already knows appears instantly.
+        if msg["stage"] as? String == "rules" {
+            for f in forAI { out.append(["id": f.id, "action": "pending"]) }
+            return out
+        }
         if !forAI.isEmpty {
             var answers: [FieldAnswer] = []
             var aiError: String?

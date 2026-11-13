@@ -180,4 +180,10 @@ final class FormMatcherTests: XCTestCase {
         XCTAssertNil(FormMatcher.profileKey(label: "School"))
         XCTAssertNil(FormMatcher.profileKey(label: "Where are you currently located?"))
     }
+
+    func testClosestContainingOption() {
+        let phone = ["United States Minor Outlying Islands +1", "United States +1", "United Kingdom +44"]
+        XCTAssertEqual(FormMatcher.bestOption("United States", options: phone), "United States +1")
+        XCTAssertEqual(FormMatcher.bestOption("Bachelor of Science in Computer Science", options: ["Bachelor", "Bachelor of Science", "Master of Science"]), "Bachelor of Science")
+    }
 }

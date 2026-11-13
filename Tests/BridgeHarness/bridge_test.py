@@ -188,4 +188,12 @@ check("report has the layout and a timestamp", rep["fields"][0]["label"] == "Whe
 check("report folder is private", oct(os.stat(os.path.join(tmp, "Miss Reports")).st_mode)[-3:] == "700")
 check("report for a non-web page refused", "error" in talk([{"type": "report", "url": "javascript:alert(1)"}])[0])
 check("stats for a non-web page refused", "error" in talk([{"type": "stats", "url": "file:///x"}])[0])
+
+# --- Two-step fill: known answers first, AI after ---
+fields = [dict(id="k1", label="First Name", type="text"), dict(id="k2", label="Why do you want to work here?", type="textarea")]
+a = {x["id"]: x for x in talk([{"type": "fill", "fields": fields, "stage": "rules"}])[0]["answers"]}
+check("rules step fills what's known at once", a["k1"].get("value") == "Ada")
+check("...and marks the rest as waiting for the AI", a["k2"]["action"] == "pending")
+a = {x["id"]: x for x in talk([{"type": "fill", "fields": fields[1:], "stage": "ai"}])[0]["answers"]}
+check("AI step answers (or asks) the rest", a["k2"]["action"] in ("ask", "fill"))
 print("ALL BRIDGE TESTS PASSED")

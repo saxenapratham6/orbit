@@ -235,28 +235,42 @@ public enum JobsAI {
         }
     }
 
-    /// Answers fields in batches so a long form doesn't crowd one request, retrying a batch once if it fails.
+    /// Answers fields with several requests at once: short questions together (quick, low effort) and
+    /// written answers a few at a time (they take longer to write). Each request is retried once.
     public static func answer(fields: [FieldQuery], context: Context, job: JobContext, config: AIConfig) async throws -> [FieldAnswer] {
         guard !fields.isEmpty else { return [] }
-        var all: [FieldAnswer] = []
-        var lastError: Error?
-        for start in stride(from: 0, to: fields.count, by: 30) {
-            let batch = Array(fields[start..<min(start + 30, fields.count)])
-            for attempt in 0..<2 {
-                do {
-                    all += try await answerBatch(batch, context: context, job: job, config: config)
-                    break
-                } catch {
-                    lastError = error
-                    if attempt == 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
+        let isLong = { (f: FieldQuery) in f.type == "textarea" || (f.maxLength ?? 0) > 300 }
+        let short = fields.filter { !isLong($0) }, long = fields.filter(isLong)
+        var batches: [(fields: [FieldQuery], effort: String)] = []
+        for i in stride(from: 0, to: short.count, by: 25) { batches.append((Array(short[i..<min(i + 25, short.count)]), "low")) }
+        for i in stride(from: 0, to: long.count, by: 3) { batches.append((Array(long[i..<min(i + 3, long.count)]), "medium")) }
+
+        return try await withThrowingTaskGroup(of: Result<[FieldAnswer], Error>.self) { group in
+            for b in batches.prefix(8) {   // at most 8 requests at once
+                group.addTask {
+                    var last: Error?
+                    for attempt in 0..<2 {
+                        do { return .success(try await answerBatch(b.fields, context: context, job: job, config: config, effort: b.effort)) }
+                        catch { last = error; if attempt == 0 { try? await Task.sleep(nanoseconds: 800_000_000) } }
+                    }
+                    return .failure(last ?? AIError(message: "AI request failed."))
                 }
             }
+            var all: [FieldAnswer] = []
+            var lastError: Error?
+            for try await r in group {
+                switch r { case .success(let a): all += a; case .failure(let e): lastError = e }
+            }
+            // Anything past the 8th request (very long forms) runs after.
+            for b in batches.dropFirst(8) {
+                if let a = try? await answerBatch(b.fields, context: context, job: job, config: config, effort: b.effort) { all += a }
+            }
+            if all.isEmpty, let lastError { throw lastError }
+            return all
         }
-        if all.isEmpty, let lastError { throw lastError }
-        return all
     }
 
-    private static func answerBatch(_ fields: [FieldQuery], context c: Context, job: JobContext, config: AIConfig) async throws -> [FieldAnswer] {
+    private static func answerBatch(_ fields: [FieldQuery], context c: Context, job: JobContext, config: AIConfig, effort: String = "medium") async throws -> [FieldAnswer] {
         let profileJSON = String(decoding: (try? JSONEncoder().encode(c.profile)) ?? Data(), as: UTF8.self)
         let payload: [String: Any] = [
             "today": String(ISO8601DateFormatter().string(from: Date()).prefix(10)),
@@ -279,7 +293,7 @@ public enum JobsAI {
         ]
         let user = String(decoding: try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]), as: UTF8.self)
         let json = try await AIClient.complete(system: answerPrompt, user: user, schema: answerSchema, config: config,
-                                               effort: "medium", maxTokens: 24000)
+                                               effort: effort, maxTokens: effort == "low" ? 8000 : 16000)
         struct Out: Codable { var answers: [FieldAnswer] }
         guard let out = try? JSONDecoder().decode(Out.self, from: Data(json.utf8)) else {
             throw AIError(message: "AI returned malformed answers.")

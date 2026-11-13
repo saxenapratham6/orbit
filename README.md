@@ -113,6 +113,8 @@ A personal take on application autofill tools like Simplify, written from scratc
 4. **You:** unanswered questions appear in the in-page panel, required ones first, with the form's own choices as
    buttons or a list and Orbit's best guess preselected. Pick one and Orbit fills the field and remembers it.
 
+Steps 1 and 2 fill instantly; the AI step then runs with short questions and written answers as separate requests at the same time.
+
 After filling, Orbit re-reads every field and only marks it green if the value really stuck; fields that appear because
 of an earlier answer ("If yes, which visa?") are filled in a second pass.
 

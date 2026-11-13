@@ -249,6 +249,7 @@
     for (const el of document.querySelectorAll("input, textarea, select")) {
       const type = el.tagName === "SELECT" ? "select" : el.tagName === "TEXTAREA" ? "textarea" : (el.type || "text").toLowerCase();
       if (SKIP_TYPES.has(type) || el.disabled || el.readOnly || !visible(el) || ours(el)) continue;
+      if (el.getAttribute("aria-hidden") === "true" || el.tabIndex < 0 && !el.id && !el.name) continue; // hidden helper inputs
       if (type === "radio" || type === "checkbox") {
         const key = type + ":" + (el.name || "solo" + n++) + ":" + ((el.form && [...document.forms].indexOf(el.form)) || 0);
         if (!groups.has(key)) groups.set(key, []);
@@ -317,61 +318,75 @@
   const press = (el) => ["mousedown", "mouseup", "click"].forEach((t) => el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, button: 0 })));
   const JUNK_OPTION = /^(no options?|no results?( found)?|no matches( found)?|loading\W*|searching\W*|type to search.*|start typing.*|please enter.*|enter \d+ or more.*)$/i;
 
-  function menuOptions(el) {
+  // The list that belongs to this dropdown only. Never read the whole page: several lists can be
+  // open at once, and mixing them up ("Gender" offering "Yes / No") is what made answers fail to match.
+  function menuScope(f) {
+    const el = f.els[0];
     const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
-    const scope = (id && document.getElementById(id)) || document;
+    const own = id && document.getElementById(id);
+    if (own) return own;
+    if (f.control) {
+      // react-select keeps its menu next to the control, inside the dropdown's container.
+      const box = f.control.closest('[class*="-container"]:not([class*="value-container"]):not([class*="input-container"])') || f.control.parentElement;
+      if (box && box.querySelector('[class*="menu"], [role=listbox]')) return box;
+    }
+    // A pop-up layer elsewhere on the page (Workday): only trust it if it's the only list open.
+    const open = [...document.querySelectorAll('[role=listbox], [class*="select__menu-list"], [class*="menu-list"]')].filter((m) => shown(m) && !ours(m));
+    return open.length === 1 ? open[0] : null;
+  }
+  function menuOptions(f) {
+    const scope = menuScope(f);
+    if (!scope) return [];
     return [...scope.querySelectorAll('[role=option], [class*="select__option"]')].filter((o) => shown(o) && !ours(o) && !JUNK_OPTION.test(clean(o.textContent)));
   }
   const optionList = (opts) => [...new Set(opts.map((o) => clean(o.textContent)).filter(Boolean))].slice(0, 300);
+  const isOpen = (f) => f.els[0].getAttribute("aria-expanded") === "true" || menuOptions(f).length > 0;
 
   // Options that load from a server show up a moment later; wait until the list stops changing.
-  async function settledOptions(el, ms) {
+  async function settledOptions(f, ms, quick) {
     const end = Date.now() + ms;
     let last = "", opts = [];
     while (Date.now() < end) {
-      opts = menuOptions(el);
+      opts = menuOptions(f);
       const sig = opts.map((o) => o.textContent).join("\n");
-      if (opts.length && sig === last) return opts;
+      // A list Orbit has already read doesn't need to settle: take it as soon as it's there.
+      if (opts.length && (sig === last || quick)) return opts;
       last = sig;
-      await sleep(180);
+      await sleep(90);
     }
     return opts;
   }
 
+  // Greenhouse's dropdowns open only on a full click (pointer + mouse events), not a bare mousedown.
   async function openMenu(f, wait) {
     const el = f.els[0];
-    if (f.btnCombo) {
-      if (!menuOptions(el).length) realClick(el);
-      return settledOptions(el, wait || 900);
+    if (!isOpen(f)) {
+      realClick(f.btnCombo ? el : (f.control || el));
+      await sleep(60);
+      if (!isOpen(f) && !f.btnCombo) { el.focus(); key(el, "ArrowDown", 40); await sleep(80); }
     }
-    el.focus();
-    let opts = menuOptions(el);
-    if (!opts.length) { (f.control || el).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 })); await sleep(140); opts = menuOptions(el); }
-    if (!opts.length) { key(el, "ArrowDown", 40); await sleep(160); opts = menuOptions(el); }
-    if (wait) opts = await settledOptions(el, wait);
-    return opts;
+    return settledOptions(f, wait || 450, f.options.length > 0 && !f.searchable);
   }
 
+  // Escape doesn't close every kind of dropdown (Greenhouse ignores it); clicking the control again does.
   async function closeMenu(f) {
     const el = f.els[0];
-    if (f.btnCombo) {
-      if (menuOptions(el).length) key(document.activeElement || el, "Escape", 27);
-      await sleep(60);
-      if (menuOptions(el).length) realClick(el); // the button toggles its list
-    } else {
-      key(el, "Escape", 27); // also closes a menu showing only "No options"
+    for (let i = 0; i < 3 && isOpen(f); i++) {
+      if (i === 0) key(el, "Escape", 27);
+      else realClick(f.btnCombo ? el : (f.control || el));
+      await sleep(70);
     }
-    el.blur();
-    await sleep(40);
+    if (!f.btnCombo) el.blur();
   }
 
   // Open each custom dropdown once to learn its options, so answers can be matched to real choices.
   async function probeCombos(list) {
     for (const f of list) {
       if (!f.combo) continue;
-      const opts = await openMenu(f, 700);
+      const opts = await openMenu(f, 600);
       f.options = optionList(opts);
-      f.multi = /all that apply|select all|one or more/i.test(f.label) || !!(f.control && f.control.querySelector('[class*="multi"]'));
+      f.multi = /all that apply|select all|one or more/i.test(f.label) || !!(f.control && f.control.querySelector('[class*="multi"]')) ||
+                f.els[0].getAttribute("aria-multiselectable") === "true" || /\[\]$/.test(f.els[0].id || "");
       // Search-as-you-type: nothing until you type. Remember that so we search instead of guessing.
       f.searchable = !f.btnCombo && !f.options.length;
       await closeMenu(f);
@@ -415,8 +430,9 @@
     if (!scored.length) return null;
     const best = Math.max(...scored.map((x) => x[1]));
     const top = scored.filter((x) => x[1] === best);
-    // Every word of your answer is in the option: equivalent results, take the first (most relevant).
-    if (best === 1) return top[0][0];
+    // Every word of your answer is in the option: take the closest ("United States +1", not
+    // "United States Minor Outlying Islands +1"); ties go to the first (most relevant) result.
+    if (best === 1) return top.map(([o]) => [o, canon(o.textContent).length]).sort((x, y) => x[1] - y[1])[0][0];
     return top.length === 1 && best >= 0.5 ? top[0][0] : null;
   }
   function searchTerms(value) {
@@ -430,7 +446,7 @@
     let picked = 0;
     for (const w of wanted) {
       let pick = null;
-      let opts = await openMenu(f, f.options.length ? 0 : 500);
+      let opts = await openMenu(f, f.options.length ? 300 : 500);
       if (opts.length) pick = pickOption(opts, w);
       if (!pick && opts.length && !f.searchable) {
         const r = await send({ type: "match", value: w, options: optionList(opts) });
@@ -441,7 +457,7 @@
         for (const term of searchTerms(w)) {
           setNative(el, term, true);
           await sleep(250);
-          opts = await settledOptions(el, 3000);
+          opts = await settledOptions(f, 3000);
           if (!opts.length) continue;
           pick = pickOption(opts, w);
           if (!pick) {
@@ -452,7 +468,7 @@
           f.lastResults = optionList(opts);
         }
       }
-      if (pick) { press(pick); picked++; await sleep(160); }
+      if (pick) { realClick(pick); picked++; await sleep(90); }
       else if (!f.btnCombo) { setNative(el, "", true); }
       await closeMenu(f);
     }
@@ -662,9 +678,24 @@
       placeholder: f.placeholder || undefined, section: f.section, index: f.index }));
     const res = { filled: 0, drafts: 0, asks: [], note: "", done: [] };
     if (!payload.length) return res;
-    const r = await send({ type: "fill", fields: payload, job: jobInfo() });
+    const job = jobInfo();
+    // Step 1: everything Orbit knows from your profile and saved answers, filled right away.
+    const r = await send({ type: "fill", fields: payload, job, stage: "rules" });
     if (r.error || !r.answers) { res.error = r.error || "Orbit didn't answer."; return res; }
-    for (const a of r.answers) {
+    const pending = new Set(r.answers.filter((a) => a.action === "pending").map((a) => a.id));
+    await applyAnswers(r.answers.filter((a) => a.action !== "pending"), ids, res);
+    // Step 2: the rest goes to the AI (short questions and written answers in parallel).
+    if (pending.size) {
+      status(`Filled ${res.filled} · writing ${pending.size} answer${pending.size > 1 ? "s" : ""} with AI…`);
+      const r2 = await send({ type: "fill", fields: payload.filter((p) => pending.has(p.id)), job, stage: "ai" });
+      if (r2.error || !r2.answers) { res.note = r2.error || "The AI didn't answer."; for (const id of pending) { const f = ids.get(id); res.asks.push([{ id, action: "ask", ask: f.label }, f]); mark(f, ORANGE, "Orbit needs your answer"); } }
+      else await applyAnswers(r2.answers, ids, res);
+    }
+    return res;
+  }
+
+  async function applyAnswers(answers, ids, res) {
+    for (const a of answers) {
       const f = ids.get(a.id); if (!f) continue;
       if (a.action === "file") { if (await attachResume(f)) { res.filled++; mark(f, GREEN); noteOutcome(f, "filled", "resume"); } continue; }
       if (a.action === "ask") { res.asks.push([a, f]); mark(f, ORANGE, "Orbit needs your answer"); noteOutcome(f, "asked", a.note ? "no-ai" : "ai"); if (a.note) res.note = a.note; continue; }
@@ -683,7 +714,6 @@
         mark(f, ORANGE, "Orbit couldn't set this: pick it here or on the form");
       }
     }
-    return res;
   }
 
   // Tell Orbit which application is open (and whether it's been filled), so the widget can offer to fill it.
@@ -996,7 +1026,10 @@
     autofill();
   });
 
-  window.__orbit = { show, collect, autofill, _fields: () => fields, _learnSweep: learnSweep };
+  window.__orbit = { show, collect, autofill, _fields: () => fields, _learnSweep: learnSweep,
+    // Debugging: read every dropdown's choices without choosing anything.
+    _probe: async () => { collect(); const l = [...fields.values()]; const t = Date.now(); await probeCombos(l);
+      return { ms: Date.now() - t, combos: l.filter((f) => f.combo).map((f) => [f.label.slice(0, 50), f.options.length, f.options.slice(0, 4).join(" / "), f.multi ? "multi" : ""]) }; } };
   // Appear on its own only where there's a real form; the toolbar button forces it anywhere.
   const hasForm = collect().size >= 3;
   if (window.__orbitForce) {

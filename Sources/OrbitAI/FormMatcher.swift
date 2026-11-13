@@ -200,11 +200,15 @@ public enum FormMatcher {
             if hits.count == 1 { return options[hits[0].offset] }
         }
         if polarity(v) != nil, v.split(separator: " ").count <= 2 { return nil }
-        // Whole-phrase containment either way, longest option first ("California" in "California (CA)").
-        let byLength = normed.enumerated().filter { !$0.element.isEmpty }.sorted { $0.element.count > $1.element.count }
-        if let hit = byLength.first(where: { (" " + $0.element + " ").contains(" " + v + " ") || (" " + v + " ").contains(" " + $0.element + " ") }) {
-            // Don't let "no" match inside a longer unrelated option.
-            if min(hit.element.count, v.count) >= 3 { return options[hit.offset] }
+        // Whole-phrase containment. An option containing your answer: the shortest one wins
+        // ("United States" -> "United States +1", not "United States Minor Outlying Islands +1").
+        // Your answer containing an option: the longest one wins ("Bachelor of Science in CS" -> "Bachelor of Science").
+        let indexed = normed.enumerated().filter { !$0.element.isEmpty && min($0.element.count, v.count) >= 3 }
+        if let hit = indexed.filter({ (" " + $0.element + " ").contains(" " + v + " ") }).min(by: { $0.element.count < $1.element.count }) {
+            return options[hit.offset]
+        }
+        if let hit = indexed.filter({ (" " + v + " ").contains(" " + $0.element + " ") }).max(by: { $0.element.count < $1.element.count }) {
+            return options[hit.offset]
         }
         let scored = options.map { ($0, similarity($0, value)) }.max { $0.1 < $1.1 }
         if let s = scored, s.1 >= 0.6 { return s.0 }
