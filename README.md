@@ -2,8 +2,20 @@
 
 # Orbit
 
-A floating mini-player-style widget for macOS with four tools: files, a key vault, AI reminders, and job-application autofill.
-It's a native Swift app with no dependencies beyond ffmpeg, which is only needed for audio and video.
+A floating mini-player-style widget for macOS with four tools in one bubble: file conversion, a hardware-backed key vault, AI reminders from your notifications, and job-application autofill. Native Swift, no dependencies beyond ffmpeg (only needed for audio and video).
+
+![Orbit tour: the bubble opens a tray with Files, Vault, Reminders and Jobs](docs/assets/orbit-tour.gif)
+
+*An animated walkthrough of the four tabs, drawn from what each feature does. Sample data, not a screen recording.*
+
+| Tool | In one line |
+|---|---|
+| [Files](#files) | Drop a file to shrink it under a size, convert it, zip it or extract it. The original is never touched. |
+| [Vault](#vault) | API keys sealed with AES-256-GCM, unlocked with Touch ID through the Secure Enclave, with a post-quantum key layer. The AI code can't reach it. |
+| [Reminders](#reminders) | Claude (or local Ollama) reads Calendar, Messages, notifications, Gmail and Canvas, keeps what's actionable and files it in Apple Reminders. |
+| [Jobs](#jobs) | A browser extension that fills applications from your resume, your saved answers and AI drafts, asks you for anything personal, and never clicks Submit. |
+
+## Using it
 
 - It sits as a small **bubble**. Hover it and a tray slides out with Files, Vault, Reminders and Settings; click the bubble to open the full panel.
 - **⌥⌘O** shows or hides the widget. **⌥⌘E** opens or closes the full panel.
